@@ -309,7 +309,7 @@ function render() {
   const q = $('search').value.toLowerCase().trim(), f = $('fStatus').value, area = $('fArea').value
   const groups = { todo: ['new', 'skipped', 'opened'], sent: ['sent'], warm: ['replied', 'interested'], closed: ['not_interested', 'dnc'] }
   const shown = all.filter(l =>
-    (f === 'all' || groups[f].includes(l.s)) && (!area || l.area === area) &&
+    (f === 'all' || l.manual || groups[f].includes(l.s)) && (!area || l.area === area) &&
     (!q || (l.name + ' ' + l.area + ' ' + l.display_phone).toLowerCase().includes(q)))
 
   $('rows').innerHTML = shown.length ? shown.map(l => `
@@ -319,7 +319,7 @@ function render() {
           ${ls(l.id).note ? `<div class="meta">📝 ${esc(ls(l.id).note)}</div>` : ''}</td>
       <td style="white-space:nowrap">${esc(l.display_phone)}</td>
       <td><span class="chip ${l.s}">${STATUS[l.s]}</span></td>
-      <td><div class="actions">${actionsFor(l)}<button class="ghost" data-id="${esc(l.id)}" data-note>Note</button></div></td>
+      <td><div class="actions">${actionsFor(l)}${l.manual && l.s !== 'new' ? `<button class="ghost" data-id="${esc(l.id)}" data-reset title="Test contact: back to Not contacted, not counted today">Reset test</button>` : ''}<button class="ghost" data-id="${esc(l.id)}" data-note>Note</button></div></td>
     </tr>`).join('') : `<tr><td colspan="4" class="empty">${leads.length ? 'Nothing here.' : 'No leads yet. Run <code>python import-leads.py</code>, then reload.'}</td></tr>`
 }
 
@@ -327,6 +327,7 @@ $('rows').addEventListener('click', async e => {
   const btn = e.target.closest('button'); if (!btn) return
   const id = btn.dataset.id
   if ('open' in btn.dataset) return openChat(id)
+  if ('reset' in btn.dataset) { state.leads[id] = { status: 'new', history: [] }; save(); render(); toast('Test contact reset'); return }
   if ('guide' in btn.dataset) { if (pasteMode()) await copyPoster(); showGuide(id); return }
   if ('copy' in btn.dataset) { if (await copyPoster()) toast('Poster copied, press Ctrl+V in the chat'); return }
   if ('note' in btn.dataset) {

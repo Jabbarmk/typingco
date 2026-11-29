@@ -53,12 +53,21 @@ function LoginPage({ onLogin }) {
   const labelStyle = { display: 'block', color: '#64748B', fontSize: 12, fontWeight: 600, marginBottom: 7, letterSpacing: '.03em', textTransform: 'uppercase' }
 
   return (
-    <div style={{
-      minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: 'linear-gradient(160deg, #EEF1F7 0%, #E9EDF4 100%)',
+    <div className="login-bg" style={{
+      minHeight: '100dvh', display: 'flex', alignItems: 'center',
       fontFamily: "'Inter','Poppins', system-ui, sans-serif",
-      padding: '20px', boxSizing: 'border-box',
+      boxSizing: 'border-box', position: 'relative',
     }}>
+      {/* Photo on the left, sign-in on the light right-hand side; on phones the card sits centred over a softened photo */}
+      <style>{`
+        .login-bg { justify-content: flex-end; padding: 20px max(20px, 7vw) 20px 20px;
+          background: #E9EEF5 url(/login-bg.jpg) left center / cover no-repeat;
+          background-image: image-set(url(/login-bg.webp) type('image/webp'), url(/login-bg.jpg) type('image/jpeg')); }
+        @media (max-width: 900px) {
+          .login-bg { justify-content: center; padding: 20px; background-position: 22% center; }
+          .login-bg::before { content: ''; position: absolute; inset: 0; background: rgba(238,242,248,.72); backdrop-filter: blur(2px); }
+        }
+      `}</style>
       <div style={{ width: '100%', maxWidth: 420, position: 'relative' }}>
         {/* Logo + slogan */}
         <div style={{ textAlign: 'center', marginBottom: 28 }}>

@@ -6161,6 +6161,7 @@ async function openServiceModal(id) {
     if (au) { au.style.border = '2px solid var(--accent)'; au.style.background = 'var(--accent-light)' }
   }
   updateSvcSplit()
+  if (window.Branches) Branches.fillServicePrices(id ? _svcAll.find(x => x.id == id) : null)
   document.getElementById('service-modal').style.display = 'flex'
 }
 
@@ -6194,13 +6195,14 @@ async function saveService() {
   if (!body.name) { showToast('Service name is required', 'error'); return }
   if (body.gov_fee > body.unit_price) { showToast('The government fee cannot be more than the total price', 'error'); return }
   try {
+    let savedId = id
     if (id) {
       await apiFetch(`/${CID}/services/${id}`, { method:'PATCH', body: JSON.stringify(body) })
-      showToast('Service updated')
     } else {
-      await apiFetch(`/${CID}/services`, { method:'POST', body: JSON.stringify(body) })
-      showToast('Service added')
+      savedId = (await apiFetch(`/${CID}/services`, { method:'POST', body: JSON.stringify(body) })).id
     }
+    if (window.Branches) await Branches.saveServicePrices(savedId)      // each branch's own price, when the company prices per branch
+    showToast(id ? 'Service updated' : 'Service added')
     _svcAll = []
     closeServiceModal()
     loadServicesPage()
@@ -7726,7 +7728,7 @@ pingDb(); setInterval(pingDb, 60000);
 try { renderCart(); } catch (e) { console.error(e); }
 </script>
 <script src="ops.js?v=2"></script>
-<script src="branches.js?v=1"></script>
+<script src="branches.js?v=2"></script>
 <script src="idscan.js?v=1"></script>
 <script src="idscan-ui.js?v=1"></script>
 <script src="chat-data.js?v=2"></script>

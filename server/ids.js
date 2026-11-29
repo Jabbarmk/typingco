@@ -13,7 +13,7 @@ export const cleanNumber = v => { const s = String(v ?? '').trim().replace(/\s+/
 // customer saved with an ID expiry → make sure the matching document exists with the same number and expiry
 export async function syncIdDocument(cid, customerId, userId) {
   const [[c]] = await pool.query(
-    "SELECT id_type, id_number, DATE_FORMAT(id_expiry,'%Y-%m-%d') AS id_expiry FROM customers WHERE id=? AND company_id=?", [customerId, cid])
+    "SELECT id_type, id_number, DATE_FORMAT(id_expiry,'%Y-%m-%d') AS id_expiry, branch_id FROM customers WHERE id=? AND company_id=?", [customerId, cid])
   const name = c && ID_DOC_NAME[c.id_type]
   if (!name) return
   const [[doc]] = await pool.query('SELECT id FROM documents WHERE company_id=? AND customer_id=? AND name=? ORDER BY id DESC LIMIT 1', [cid, customerId, name])
@@ -22,8 +22,10 @@ export async function syncIdDocument(cid, customerId, userId) {
   } else if (c.id_expiry) {          // only create one when there is an expiry to track
     let uid = null
     if (userId) { const [[u]] = await pool.query('SELECT id FROM users WHERE id=?', [userId]); uid = u ? u.id : null }
-    await pool.query('INSERT INTO documents (company_id,customer_id,name,file_path,doc_number,expires_at,uploaded_by) VALUES (?,?,?,?,?,?,?)',
-      [cid, customerId, name, '', c.id_number, c.id_expiry, uid])
+    await pool.query(
+      `INSERT INTO documents (company_id,branch_id,customer_id,name,file_path,doc_number,expires_at,uploaded_by)
+       VALUES (?,COALESCE(?, (SELECT id FROM branches WHERE company_id=? AND is_main=1 LIMIT 1)),?,?,?,?,?,?)`,
+      [cid, c.branch_id ?? null, cid, customerId, name, '', c.id_number, c.id_expiry, uid])
   }
 }
 

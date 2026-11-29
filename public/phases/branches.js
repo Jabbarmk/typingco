@@ -96,12 +96,10 @@
             <select id="br-cfg-customers"><option value="shared">Shared: every branch sees every customer</option><option value="branch">Per branch: each branch has its own customers</option></select></div>
           <div class="fg"><label>Service prices</label>
             <select id="br-cfg-pricing"><option value="shared">Same price in every branch</option><option value="branch">A branch can have its own prices</option></select></div>
-          <div class="fg"><label>Invoice numbers</label>
-            <select id="br-cfg-numbering"><option value="shared">One number series for the company</option><option value="branch">A separate series for each branch</option></select></div>
-          <div class="fg"><label>Number format</label>
-            <select id="br-cfg-code"><option value="0">INV-0001</option><option value="1">Branch code first: DXB-INV-0001</option></select></div>
+          <div class="fg"><label>Invoice, quotation and application numbers</label>
+            <select id="br-cfg-numbering"><option value="shared">One series for the company: INV-0001</option><option value="branch">A series for each branch: DXB-INV-0001</option></select></div>
         </div>
-        <div class="ops-note" style="margin-top:14px;">A branch with its own TRN always gets its own invoice number series, as the tax rules require one unbroken series per TRN.</div>
+        <div class="ops-note" style="margin-top:14px;">A branch with its own TRN always gets its own number series (one unbroken series per TRN). Changing numbering never renumbers documents already issued. With per-branch prices, set each branch's price in Services → Edit.</div>
         <div style="margin-top:16px;"><button class="btn btn-primary" onclick="Branches.saveConfig()">Save options</button></div>
       </div>`
     const usersPanel = $('s-users')
@@ -167,7 +165,6 @@
       $('br-cfg-customers').value = CONFIG.customers
       $('br-cfg-pricing').value = CONFIG.pricing
       $('br-cfg-numbering').value = CONFIG.numbering
-      $('br-cfg-code').value = CONFIG.number_with_branch_code ? '1' : '0'
     }
   }
 
@@ -211,9 +208,8 @@
   const makeMain = id => patch(id, { is_main: true }, 'Main branch changed')
 
   async function saveConfig() {
-    const body = { customers: $('br-cfg-customers').value, pricing: $('br-cfg-pricing').value, numbering: $('br-cfg-numbering').value,
-      number_with_branch_code: $('br-cfg-code').value === '1' }
-    try { CONFIG = await apiFetch(`/${CID}/branch-config`, { method: 'PUT', body: JSON.stringify(body) }); showToast('Branch options saved') }
+    const body = { customers: $('br-cfg-customers').value, pricing: $('br-cfg-pricing').value, numbering: $('br-cfg-numbering').value }
+    try { CONFIG = await apiFetch(`/${CID}/branch-config`, { method: 'PUT', body: JSON.stringify(body) }); if (ME) ME.branch_config = CONFIG; showToast('Branch options saved') }
     catch (e) { showToast(errMsg(e), 'error') }
   }
 
@@ -276,8 +272,66 @@
     return names.length ? `<div style="color:var(--fg3);">Branches</div><div style="font-weight:500;">${esc(names.join(', '))}</div>` : ''
   }
 
+  // ─── Services: each branch's own price ──────────────────────
+  const pricingPerBranch = () => ((ME && ME.branch_config) || CONFIG || {}).pricing === 'branch'
+
+  async function fillServicePrices(svc) {
+    let box = $('svc-branch-prices')
+    if (!box) {
+      const anchor = $('svc-split') && $('svc-split').parentElement
+      if (!anchor) return
+      anchor.insertAdjacentHTML('afterend', `<div id="svc-branch-prices" style="grid-column:1/-1;margin-top:6px;display:none;">
+        <label style="display:block;font-weight:600;margin-bottom:4px;">Price in each branch</label>
+        <div style="font-size:12px;color:var(--fg3);margin-bottom:8px;">Leave empty to use the price above. Untick a branch that does not offer this service.</div>
+        <div class="tw"><table><thead><tr><th>Branch</th><th>Price (AED)</th><th>Gov. fee</th><th>Offered</th></tr></thead><tbody id="svc-bp-rows"></tbody></table></div>
+      </div>`)
+      box = $('svc-branch-prices')
+    }
+    if (!pricingPerBranch()) { box.style.display = 'none'; return }
+    if (!LIST.length) { try { const r = await apiFetch(`/${CID}/branches`); LIST = r.branches; CONFIG = r.config } catch (e) { box.style.display = 'none'; return } }
+    const list = LIST.filter(b => b.is_active)
+    if (list.length < 2) { box.style.display = 'none'; return }
+    const own = new Map(((svc && svc.branch_prices) || []).map(p => [p.branch_id, p]))
+    $('svc-bp-rows').innerHTML = list.map(b => {
+      const p = own.get(b.id) || {}
+      const v = x => x == null ? '' : Number(x)
+      return `<tr data-bid="${b.id}"><td><b>${esc(b.name)}</b> <small style="color:var(--fg3);">${esc(b.code)}</small></td>
+        <td><input type="number" min="0" step="0.01" class="bp-price" value="${v(p.unit_price)}" placeholder="same" style="width:110px;"></td>
+        <td><input type="number" min="0" step="0.01" class="bp-gov" value="${v(p.gov_fee)}" placeholder="same" style="width:100px;"></td>
+        <td><input type="checkbox" class="bp-on" ${p.is_active === 0 ? '' : 'checked'} style="width:16px;height:16px;"></td></tr>`
+    }).join('')
+    box.style.display = ''
+  }
+
+  async function saveServicePrices(serviceId) {
+    const box = $('svc-branch-prices')
+    if (!serviceId || !box || box.style.display === 'none') return
+    const prices = [...document.querySelectorAll('#svc-bp-rows tr')].map(tr => ({
+      branch_id: Number(tr.dataset.bid),
+      unit_price: tr.querySelector('.bp-price').value, gov_fee: tr.querySelector('.bp-gov').value,
+      is_active: tr.querySelector('.bp-on').checked,
+    }))
+    await apiFetch(`/${CID}/services/${serviceId}/branch-prices`, { method: 'PUT', body: JSON.stringify({ prices }) })
+  }
+
+  // In "All branches" a sale cannot be saved: say so on the POS screen
+  function posNotice() {
+    const page = $('page-pos'); if (!page) return
+    const old = $('pos-branch-note'); if (old) old.remove()
+    if (!ME || !Array.isArray(ME.branches) || ME.branches.length < 2 || currentBranchId() !== 'all') return
+    page.insertAdjacentHTML('afterbegin', `<div id="pos-branch-note" class="ops-note warn" style="margin-bottom:14px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <span style="flex:1;min-width:200px;"><b>All branches</b> is selected. Choose the branch you are selling in before saving a sale, opening a shift or adding an expense.</span>
+      <button class="btn btn-sm btn-primary" onclick="Branches.focusSwitcher()">Choose branch</button></div>`)
+  }
+  function focusSwitcher() {
+    const sel = document.querySelector('#tb-branch select')
+    if (!sel) return
+    sel.focus()
+    try { sel.showPicker && sel.showPicker() } catch (e) {}
+  }
+
   // ─── Start ──────────────────────────────────────────────────
-  window.Branches = { load, open, save, toggle, makeMain, saveConfig, fillUserField }
+  window.Branches = { load, open, save, toggle, makeMain, saveConfig, fillUserField, fillServicePrices, saveServicePrices, focusSwitcher }
 
   async function start() {
     hideSuperOnly()
@@ -285,6 +339,7 @@
     if (typeof applyPermissions === 'function') applyPermissions()     // roles.js shows the tab to people with branches_manage
     await loadMe()
     renderSwitcher()
+    posNotice()
     if (window.EMPLOYEES && EMPLOYEES.length && typeof renderEmpCards === 'function') { try { const r = await apiFetch(`/${CID}/branches`); LIST = r.branches; renderEmpCards() } catch (e) {} }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)

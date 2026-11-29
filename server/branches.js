@@ -16,16 +16,14 @@ export const BRANCH_TABLES = ['invoices', 'applications', 'quotations', 'expense
 export const BRANCH_CONFIG_DEFAULTS = {
   customers: 'shared',        // shared | branch
   pricing:   'shared',        // shared | branch  (per-branch price overrides)
-  numbering: 'shared',        // shared | branch  (a branch with its own TRN always numbers on its own)
-  number_with_branch_code: false,   // INV-0001  or  DXB-INV-0001
-}
+  numbering: 'shared',        // shared: INV-0001 for the whole company | branch: DXB-INV-0001, one series per branch
+}                             // (a branch with its own TRN always has its own series)
 
 export function parseBranchConfig(raw) {
   let c = {}
   try { c = typeof raw === 'string' ? JSON.parse(raw) : (raw || {}) } catch {}
   const out = { ...BRANCH_CONFIG_DEFAULTS }
   for (const k of ['customers', 'pricing', 'numbering']) if (c[k] === 'branch' || c[k] === 'shared') out[k] = c[k]
-  if (typeof c.number_with_branch_code === 'boolean') out.number_with_branch_code = c.number_with_branch_code
   return out
 }
 
@@ -175,8 +173,9 @@ export async function branchSessionInfo(u) {
 // (the branch ids this person may see; null = every branch). Returns an error message, or null.
 export async function applyBranchContext(req, cid) {
   const a = req.auth
-  a.branchId = null; a.branchScope = null; a.allBranches = true
+  a.branchId = null; a.branchScope = null; a.allBranches = true; a.branchConfig = null
   if (!cid) return null
+  a.branchConfig = await getBranchConfig(cid)
   const all = a.isSuper || await hasAllBranches(a.userId)
   if (!all) {
     a.allBranches = false
@@ -206,6 +205,111 @@ export async function setUserBranches(userId, cid, ids, defaultId) {
   await pool.query('INSERT IGNORE INTO user_branches (user_id, branch_id) VALUES ?', [keep.map(b => [userId, b])])
   const def = keep.includes(Number(defaultId)) ? Number(defaultId) : keep[0]
   await pool.query('UPDATE users SET default_branch_id=? WHERE id=?', [def, userId])
+}
+
+// ─── Using the branch in queries ────────────────────────────
+// The ids are checked integers (applyBranchContext), so they are written into the SQL directly.
+const idList = ids => ids.map(Number).filter(Number.isInteger)
+
+// Records that belong to one branch (sales, shifts, expenses…): " AND <col> IN (…)" for the branch being
+// viewed, or for every branch the person may use; nothing when they see all branches.
+export function bsql(req, col) {
+  const a = req.auth || {}
+  const ids = a.branchId ? [a.branchId] : a.branchScope
+  if (!ids) return ''
+  const clean = idList(ids)
+  return clean.length ? ` AND ${col} IN (${clean.join(',')})` : ' AND 1=0'
+}
+
+// Customers (and their documents / renewals): only filtered when the company keeps customers per branch.
+// A customer without a branch is shared and always visible.
+export function cbsql(req, col) {
+  const a = req.auth || {}
+  if (!a.branchConfig || a.branchConfig.customers !== 'branch') return ''
+  const ids = a.branchId ? [a.branchId] : a.branchScope
+  if (!ids) return ''
+  const clean = idList(ids)
+  return clean.length ? ` AND (${col} IS NULL OR ${col} IN (${clean.join(',')}))` : ` AND ${col} IS NULL`
+}
+
+export class BranchNeeded extends Error {
+  constructor() { super('Choose a branch in the top bar first: this is saved to one branch, and "All branches" is selected.'); this.status = 400; this.code = 'choose_branch' }
+}
+
+// The branch a new record is saved to: the branch being worked in; otherwise the person's usual branch
+// (or their only one); otherwise the main branch. With strict, "All branches" in a company with several
+// branches is refused (sales, shifts, money): the person must pick the branch it happened in.
+export async function writeBranchId(req, cid, { strict = false } = {}) {
+  const a = req.auth || {}
+  if (a.branchId) return a.branchId
+  const [active] = await pool.query('SELECT id, is_main FROM branches WHERE company_id=? AND is_active=1 ORDER BY is_main DESC, id', [cid])
+  if (!active.length) return await ensureMainBranch(cid)
+  if (active.length === 1) return active[0].id
+  if (strict && req.headers['x-branch-id'] === 'all') throw new BranchNeeded()
+  const allowed = a.branchScope ? active.filter(b => a.branchScope.includes(b.id)) : active
+  if (a.userId) {
+    const [[u]] = await pool.query('SELECT default_branch_id FROM users WHERE id=?', [a.userId])
+    if (u && allowed.some(b => b.id === u.default_branch_id)) return u.default_branch_id
+  }
+  if (strict && allowed.length > 1) throw new BranchNeeded()
+  return (allowed[0] || active[0]).id
+}
+
+// Send a BranchNeeded (or any error carrying .status) as JSON; anything else is re-thrown
+export function sendBranchError(res, e) {
+  if (e instanceof BranchNeeded) return res.status(400).json({ error: e.message, code: e.code })
+  throw e
+}
+
+// ─── Document numbers ───────────────────────────────────────
+// One series for the company (INV-0001), or one per branch with the branch code in front (DXB-INV-0001)
+// when the company numbers per branch, or when the branch has its own TRN (one unbroken series per TRN).
+const DOCS = {
+  invoice:     { table: 'invoices',     col: 'invoice_number', prefix: () => 'INV-',                          start: 101 },
+  application: { table: 'applications', col: 'app_number',     prefix: () => 'APP-',                          start: 1 },
+  quotation:   { table: 'quotations',   col: 'quote_number',   prefix: () => `QT-${new Date().getFullYear()}-`, start: 1 },
+}
+
+async function seriesFor(db, cid, branchId) {
+  if (!branchId) return { seq: 0, code: '' }
+  const [[b]] = await db.query('SELECT id, code, trn FROM branches WHERE id=? AND company_id=?', [branchId, cid])
+  if (!b) return { seq: 0, code: '' }
+  const cfg = await getBranchConfig(cid)
+  return cfg.numbering === 'branch' || b.trn ? { seq: b.id, code: b.code + '-' } : { seq: 0, code: '' }
+}
+
+// Next free number. Pass the transaction's connection so the series stays locked until the record is saved
+// (no gaps, no duplicates); without one, a short transaction of its own is used.
+export async function nextDocNumber(db, cid, branchId, type) {
+  const d = DOCS[type]
+  const own = !db || db === pool
+  const conn = own ? await pool.getConnection() : db
+  try {
+    if (own) await conn.beginTransaction()
+    const { seq, code } = await seriesFor(conn, cid, branchId)
+    const prefix = code + d.prefix()
+    const key = type + ':' + d.prefix()                    // a new quotation year starts a new series
+    let [[row]] = await conn.query('SELECT next_no FROM doc_sequences WHERE company_id=? AND branch_id=? AND doc_type=? FOR UPDATE', [cid, seq, key])
+    if (!row) {
+      // carry on from the highest number already used in this series
+      const re = '^' + prefix.replace(/[-]/g, '\\-') + '[0-9]+$'
+      const [[m]] = await conn.query(
+        `SELECT COALESCE(MAX(CAST(SUBSTRING(\`${d.col}\`, ?) AS UNSIGNED)), 0) AS n FROM \`${d.table}\` WHERE company_id=? AND \`${d.col}\` REGEXP ?`,
+        [prefix.length + 1, cid, re])
+      await conn.query('INSERT IGNORE INTO doc_sequences (company_id, branch_id, doc_type, next_no) VALUES (?,?,?,?)', [cid, seq, key, Math.max(Number(m.n) + 1, seq ? 1 : d.start)])   // a branch's own series starts at 0001
+      ;[[row]] = await conn.query('SELECT next_no FROM doc_sequences WHERE company_id=? AND branch_id=? AND doc_type=? FOR UPDATE', [cid, seq, key])
+    }
+    let n = Number(row.next_no), number
+    for (let i = 0; i < 1000; i++, n++) {                  // skip numbers already taken (e.g. typed in by hand earlier)
+      number = prefix + String(n).padStart(4, '0')
+      const [[dup]] = await conn.query(`SELECT id FROM \`${d.table}\` WHERE company_id=? AND \`${d.col}\`=?`, [cid, number])
+      if (!dup) break
+    }
+    await conn.query('UPDATE doc_sequences SET next_no=? WHERE company_id=? AND branch_id=? AND doc_type=?', [n + 1, cid, seq, key])
+    if (own) await conn.commit()
+    return number
+  } catch (e) { if (own) await conn.rollback(); throw e }
+  finally { if (own) conn.release() }
 }
 
 // ─── Branch screens ─────────────────────────────────────────

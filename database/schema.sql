@@ -165,6 +165,17 @@ CREATE TABLE IF NOT EXISTS doc_sequences (
   PRIMARY KEY (company_id, branch_id, doc_type)
 );
 
+-- a branch's own price for a service, when the company prices per branch (NULL = the normal price)
+CREATE TABLE IF NOT EXISTS service_branch_prices (
+  service_id  INT           NOT NULL,
+  branch_id   INT           NOT NULL,
+  unit_price  DECIMAL(10,2) NULL,
+  gov_fee     DECIMAL(10,2) NULL,
+  is_active   TINYINT(1)    NOT NULL DEFAULT 1,             -- 0 = this branch does not offer the service
+  PRIMARY KEY (service_id, branch_id),
+  KEY idx_sbp_branch (branch_id)
+);
+
 -- one-time data steps already applied (server/branches.js)
 CREATE TABLE IF NOT EXISTS app_migrations (
   name    VARCHAR(100) PRIMARY KEY,

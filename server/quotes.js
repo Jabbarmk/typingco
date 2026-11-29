@@ -2,6 +2,7 @@
 import PDFDocument from 'pdfkit'
 import nodemailer from 'nodemailer'
 import pool from './db.js'
+import { bsql } from './branches.js'
 
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0 }
 const money = n => num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -30,8 +31,8 @@ export async function sendMail({ to, subject, text, fromName }) {
   } catch (e) { return { sent: false, reason: e.message } }
 }
 
-async function loadQuote(cid, id) {
-  const [[q]] = await pool.query('SELECT * FROM quotations WHERE id=? AND company_id=?', [id, cid])
+async function loadQuote(cid, id, scope = '') {
+  const [[q]] = await pool.query(`SELECT * FROM quotations WHERE id=? AND company_id=?${scope}`, [id, cid])
   if (!q) return null
   const [lines] = await pool.query('SELECT * FROM quotation_lines WHERE quotation_id=? ORDER BY id', [q.id])
   const [[co]] = await pool.query('SELECT name, address, phone, email, trn FROM companies WHERE id=?', [cid])
@@ -161,7 +162,7 @@ export function registerQuotes(app) {
   app.get('/api/:cid/mail/status', (req, res) => res.json({ smtp_enabled: smtpConfigured() }))
 
   app.get('/api/:cid/quotations/:id/pdf', async (req, res) => {
-    const data = await loadQuote(req.params.cid, req.params.id)
+    const data = await loadQuote(req.params.cid, req.params.id, bsql(req, 'branch_id'))
     if (!data) return res.status(404).json({ error: 'Not found' })
     const pdf = await buildQuotePdf(data)
     res.set({ 'Content-Type': 'application/pdf', 'Content-Length': pdf.length,
@@ -171,7 +172,7 @@ export function registerQuotes(app) {
 
   // The customer has been sent the quotation by WhatsApp / mail client / download: record it and mark it Sent
   app.post('/api/:cid/quotations/:id/sent', async (req, res) => {
-    const data = await loadQuote(req.params.cid, req.params.id)
+    const data = await loadQuote(req.params.cid, req.params.id, bsql(req, 'branch_id'))
     if (!data) return res.status(404).json({ error: 'Not found' })
     const channel = ['whatsapp', 'whatsapp_pdf', 'email_client', 'pdf'].includes(req.body?.channel) ? req.body.channel : 'other'
     await recordSent(req.params.cid, data.q, channel, req.body?.user_id)
@@ -182,7 +183,7 @@ export function registerQuotes(app) {
     if (!smtpConfigured()) return res.status(503).json({ error: 'E-mail sending is not set up on the server yet' })
     const to = String(req.body?.to || '').trim()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return res.status(400).json({ error: 'Enter a valid e-mail address' })
-    const data = await loadQuote(req.params.cid, req.params.id)
+    const data = await loadQuote(req.params.cid, req.params.id, bsql(req, 'branch_id'))
     if (!data) return res.status(404).json({ error: 'Not found' })
     const { q, co } = data
     const message = String(req.body?.message || '').slice(0, 4000) ||

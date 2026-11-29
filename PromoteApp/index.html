@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Typingo · WhatsApp Outreach</title>
+<style>
+  :root {
+    --navy: #1d467a; --navy-2: #2b5d9b; --ink: #14213d; --muted: #64748b; --line: #e2e8f0;
+    --bg: #eef2f8; --card: #fff; --green: #16a34a; --amber: #d97706; --red: #dc2626; --wa: #25d366;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 Inter, "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: var(--navy); color: #fff; padding: 14px 24px; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 700; }
+  header .sub { opacity: .75; font-size: 12.5px; }
+  main { display: grid; grid-template-columns: 360px 1fr; gap: 18px; padding: 18px 24px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  aside .card + .card { margin-top: 14px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+  input, select, textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; background: #fff; color: inherit; }
+  textarea { min-height: 210px; resize: vertical; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 9px; padding: 7px 12px; cursor: pointer; background: #e8eef7; color: var(--navy); }
+  button:hover:not(:disabled) { filter: brightness(.96); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--navy); color: #fff; }
+  button.wa { background: var(--wa); color: #06341a; }
+  button.ghost { background: transparent; color: var(--muted); padding: 7px 8px; }
+  .poster { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { font-size: 12px; color: var(--muted); }
+  .stat.limit b { color: var(--navy); }
+  .meter { height: 6px; border-radius: 4px; background: var(--line); margin-top: 6px; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--navy); }
+  .rules { background: #fff8e6; border: 1px solid #f6dfa4; border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px; }
+  .rules b { color: #8a5a00; }
+  .toolbar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .toolbar input { flex: 1; min-width: 180px; width: auto; }
+  .toolbar select { width: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); background: #f7f9fc; font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  td .name { font-weight: 600; }
+  td .meta { font-size: 12px; color: var(--muted); }
+  .chip { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #eef2f7; color: var(--muted); white-space: nowrap; }
+  .chip.opened { background: #fff4db; color: var(--amber); }
+  .chip.sent { background: #e6efff; color: var(--navy-2); }
+  .chip.replied, .chip.interested { background: #e3f7ea; color: var(--green); }
+  .chip.not_interested, .chip.dnc { background: #fde8e8; color: var(--red); }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .actions button { padding: 5px 9px; font-size: 12.5px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .guide { position: fixed; right: 20px; bottom: 20px; width: 380px; background: #fff; border: 2px solid var(--navy); border-radius: 14px; box-shadow: 0 12px 40px rgba(20,33,61,.25); padding: 16px; z-index: 10; }
+  .guide h3 { margin: 0 0 2px; font-size: 15px; }
+  .guide .who { font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+  .guide ol { margin: 0 0 12px; padding-left: 20px; }
+  .guide li { margin: 6px 0; }
+  .guide li.done { color: var(--green); }
+  .guide li.done::marker { content: '✓  '; }
+  .guide kbd { background: #eef2f7; border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; font: 12px inherit; }
+  .guide .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } .stats { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Typingo · WhatsApp Outreach</h1>
+    <div class="sub">Prepares each message; you review it and press Send yourself in WhatsApp.</div>
+  </div>
+</header>
+
+<main>
+  <aside>
+    <div class="card">
+      <h2>Poster</h2>
+      <img id="posterImg" class="poster" alt="Poster" hidden>
+      <div id="noPoster" class="hint">No poster yet. Upload a PNG, JPG or WEBP.</div>
+      <label for="posterFile">Replace poster</label>
+      <input type="file" id="posterFile" accept="image/png,image/jpeg,image/webp">
+    </div>
+
+    <div class="card">
+      <h2>Message</h2>
+      <label for="sender">Your name (signs the message)</label>
+      <input id="sender" placeholder="e.g. Ahmed">
+      <label for="template">Template</label>
+      <textarea id="template"></textarea>
+      <div class="hint">Placeholders: <code>{name}</code> center name, <code>{area}</code>, <code>{sender}</code>. Keep the STOP line so people can opt out.</div>
+      <label for="limit">Daily limit</label>
+      <input type="number" id="limit" min="1" max="50">
+      <div class="hint">How many new centers you'll message per day. Start at 15–20 and only raise it if replies are positive.</div>
+      <label for="paste">Poster</label>
+      <select id="paste">
+        <option value="preview">Link preview only (just press Enter)</option>
+        <option value="paste">Also paste the full poster (Ctrl+V)</option>
+      </select>
+      <div class="hint">The /promo/ link shows the poster as a preview in WhatsApp on its own.</div>
+      <label for="opener">Open chats in</label>
+      <select id="opener">
+        <option value="app">WhatsApp app (wa.me)</option>
+        <option value="web">WhatsApp Web</option>
+      </select>
+    </div>
+  </aside>
+
+  <section>
+    <div class="stats">
+      <div class="stat limit"><b id="sTodayN">0</b><span id="sTodayL">sent today</span><div class="meter"><i id="sMeter" style="width:0"></i></div></div>
+      <div class="stat"><b id="sNew">0</b><span>not contacted</span></div>
+      <div class="stat"><b id="sSent">0</b><span>waiting for reply</span></div>
+      <div class="stat"><b id="sWarm">0</b><span>replied / interested</span></div>
+      <div class="stat"><b id="sDnc">0</b><span>not interested / STOP</span></div>
+    </div>
+
+    <div class="rules">
+      <b>Keep your number safe:</b> one message per center; no follow-up unless they reply;
+      mark <b>STOP</b> immediately if they ask; stop for the day if two or more people say it's unwanted.
+      Numbers get banned when recipients block and report, so few, personal, relevant messages are what protect you.
+    </div>
+
+    <div class="toolbar">
+      <input id="search" placeholder="Search center, area or phone">
+      <select id="fStatus">
+        <option value="todo">To contact</option>
+        <option value="all">All</option>
+        <option value="sent">Waiting for reply</option>
+        <option value="warm">Replied / interested</option>
+        <option value="closed">Not interested / STOP</option>
+      </select>
+      <select id="fArea"><option value="">All areas</option></select>
+      <button id="exportBtn">Export CSV</button>
+    </div>
+
+    <table>
+      <thead><tr><th style="width:38%">Typing center</th><th>Phone</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<div class="guide" id="guide" hidden>
+  <h3 id="gTitle">Send poster + message as one</h3>
+  <div class="who" id="gWho"></div>
+  <ol id="gSimple" hidden>
+    <li>The message is typed in the chat. Wait a second for the poster preview to appear above it.</li>
+    <li>Press <b>Enter</b> (or Send), then click <b>I sent it ✓</b>.</li>
+  </ol>
+  <ol id="gPaste">
+    <li id="gStep1">The message is already typed in the chat. <b>Don't press Enter yet.</b> Click the message box and press <kbd>Ctrl</kbd>+<kbd>V</kbd>: the poster preview opens.</li>
+    <li id="gStep2">Check the caption under the poster has your message. If it's empty, click <b>Copy message</b> below and paste it into the caption.</li>
+    <li>Press <b>Send</b> on the poster, then click <b>I sent it ✓</b>.</li>
+  </ol>
+  <div class="row" id="gCopyRow">
+    <button class="primary" id="gMsg">Copy message</button>
+    <button id="gPoster">Copy poster again</button>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="wa" id="gSent">I sent it ✓</button>
+    <button class="ghost" id="gCancel">Didn't send</button>
+    <button class="ghost" id="gHide">Hide</button>
+  </div>
+</div>
+
+<script>
+const DEFAULT_TEMPLATE = `Hello {name} team 👋
+
+I'm {sender} from Smartflix Technologies. We've built Typingo, a management app made for typing centers in the UAE:
+
+✅ Billing, sales & VAT invoices (UAE e-invoice ready)
+✅ Customer documents with renewal reminders
+✅ Applications, accounting & reports
+✅ Free AI assistant – ask "How much did we sell today?"
+
+Would a free 15-minute demo at your center in {area} be useful?
+👉 https://typingo.smartflix.ae/promo/
+
+If you'd prefer not to hear from us, just reply STOP and we won't message again.`
+
+const STATUS = {
+  new: 'Not contacted', opened: 'Chat opened', sent: 'Sent', replied: 'Replied',
+  interested: 'Interested', not_interested: 'Not interested', dnc: 'STOP – do not contact', skipped: 'Skipped',
+}
+let leads = [], state = { settings: {}, leads: {} }, posterBlob = null
+const $ = id => document.getElementById(id)
+const today = () => new Date().toLocaleDateString('en-CA')
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600) }
+const ls = id => state.leads[id] || (state.leads[id] = { status: 'new', history: [] })
+const sentToday = () => Object.values(state.leads).filter(l => l.history.some(h => h.status === 'sent' && h.at.slice(0, 10) === today())).length
+const limit = () => Math.max(1, Number(state.settings.limit) || 20)
+
+let saveTimer
+function save() {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(async () => {
+    const r = await fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state) })
+    if (!r.ok) toast('Could not save, check that server.js is running')
+  }, 300)
+}
+
+function setStatus(id, status) {
+  const l = ls(id)
+  l.status = status
+  l.history.push({ status, at: new Date().toISOString() })
+  save(); render()
+}
+
+function message(lead) {
+  const shortName = lead.name.replace(/\s+(typing|documents?|services?|center|centre|&|and|photocopy(ing)?|l\.?l\.?c)\b.*$/i, '').trim() || lead.name
+  return (state.settings.template || DEFAULT_TEMPLATE)
+    .replaceAll('{name}', shortName)
+    .replaceAll('{area}', lead.area.split('/')[0].trim() || 'Sharjah')
+    .replaceAll('{sender}', state.settings.sender || '')
+}
+
+async function copyPoster() {
+  if (!posterBlob) { toast('Upload the poster first'); return false }
+  try {
+    // Clipboard only accepts PNG, so convert JPG/WEBP posters first
+    let png = posterBlob
+    if (posterBlob.type !== 'image/png') {
+      const bmp = await createImageBitmap(posterBlob)
+      const c = new OffscreenCanvas(bmp.width, bmp.height)
+      c.getContext('2d').drawImage(bmp, 0, 0)
+      png = await c.convertToBlob({ type: 'image/png' })
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    return true
+  } catch (e) { toast('Could not copy poster: ' + e.message); return false }
+}
+
+async function openChat(id) {
+  const lead = leads.find(l => l.id === id)
+  if (!state.settings.sender) { toast('Enter your name first, it signs the message'); $('sender').focus(); return }
+  if (sentToday() >= limit()) { toast(`Daily limit of ${limit()} reached. Continue tomorrow.`); return }
+  if (pasteMode() && !(await copyPoster())) return
+  // Message is pre-typed in the chat; pasting the poster there turns the typed text into its caption
+  const text = encodeURIComponent(message(lead))
+  const url = state.settings.opener === 'web'
+    ? `https://web.whatsapp.com/send?phone=${lead.phone}&text=${text}`
+    : `https://wa.me/${lead.phone}?text=${text}`
+  window.open(url, 'typingo-wa')
+  setStatus(id, 'opened')
+  showGuide(id)
+}
+
+const pasteMode = () => state.settings.paste === 'paste'
+let guideId = null
+function showGuide(id) {
+  const lead = leads.find(l => l.id === id)
+  guideId = id
+  $('gWho').textContent = `${lead.name} · ${lead.display_phone}`
+  const paste = pasteMode()
+  $('gTitle').textContent = paste ? 'Send poster + message as one' : 'Send the message'
+  $('gSimple').hidden = paste; $('gPaste').hidden = !paste; $('gCopyRow').hidden = !paste
+  $('gStep1').classList.remove('done'); $('gStep2').classList.remove('done')
+  $('guide').hidden = false
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true } catch (e) { toast('Could not copy: ' + e.message); return false }
+}
+$('gMsg').addEventListener('click', async () => {
+  if (await copyText(message(leads.find(l => l.id === guideId)))) {
+    $('gStep1').classList.add('done'); $('gStep2').classList.add('done')
+    toast('Message copied, paste it into the caption box')
+  }
+})
+$('gPoster').addEventListener('click', async () => { if (await copyPoster()) toast('Poster copied, press Ctrl+V in the chat') })
+$('gSent').addEventListener('click', () => { setStatus(guideId, 'sent'); $('guide').hidden = true })
+$('gCancel').addEventListener('click', () => { setStatus(guideId, 'new'); $('guide').hidden = true })
+$('gHide').addEventListener('click', () => { $('guide').hidden = true })
+
+function actionsFor(lead) {
+  const s = ls(lead.id).status, id = esc(lead.id)
+  const b = (st, label, cls = '') => `<button class="${cls}" data-id="${id}" data-set="${st}">${label}</button>`
+  const atLimit = sentToday() >= limit()
+  if (s === 'new' || s === 'skipped')
+    return `<button class="wa" data-id="${id}" data-open ${atLimit ? 'disabled title="Daily limit reached"' : ''}>${pasteMode() ? 'Open chat + copy poster' : 'Open chat'}</button>${s === 'new' ? b('skipped', 'Skip', 'ghost') : ''}`
+  if (s === 'opened')
+    return `<button class="primary" data-id="${id}" data-guide>Continue sending</button>${b('sent', 'I sent it ✓')}${b('new', 'Didn\'t send', 'ghost')}`
+  if (s === 'sent')
+    return `${b('replied', 'Replied')}${b('interested', 'Interested')}${b('not_interested', 'Not interested')}${b('dnc', 'STOP')}<button class="ghost" data-id="${id}" data-copy title="If the poster didn't go, paste it into the same chat">Copy poster</button>`
+  if (s === 'replied')
+    return `${b('interested', 'Interested')}${b('not_interested', 'Not interested')}${b('dnc', 'STOP')}`
+  if (s === 'interested') return `${b('not_interested', 'Not interested')}${b('dnc', 'STOP')}`
+  return `<span class="meta">No further messages</span>`
+}
+
+function render() {
+  const all = leads.map(l => ({ ...l, s: ls(l.id).status }))
+  const n = sentToday(), lim = limit()
+  $('sTodayN').textContent = `${n} / ${lim}`
+  $('sTodayL').textContent = n >= lim ? 'daily limit reached' : 'sent today'
+  $('sMeter').style.width = Math.min(100, n / lim * 100) + '%'
+  $('sNew').textContent = all.filter(l => l.s === 'new' || l.s === 'skipped').length
+  $('sSent').textContent = all.filter(l => l.s === 'sent' || l.s === 'opened').length
+  $('sWarm').textContent = all.filter(l => l.s === 'replied' || l.s === 'interested').length
+  $('sDnc').textContent = all.filter(l => l.s === 'not_interested' || l.s === 'dnc').length
+
+  const q = $('search').value.toLowerCase().trim(), f = $('fStatus').value, area = $('fArea').value
+  const groups = { todo: ['new', 'skipped', 'opened'], sent: ['sent'], warm: ['replied', 'interested'], closed: ['not_interested', 'dnc'] }
+  const shown = all.filter(l =>
+    (f === 'all' || groups[f].includes(l.s)) && (!area || l.area === area) &&
+    (!q || (l.name + ' ' + l.area + ' ' + l.display_phone).toLowerCase().includes(q)))
+
+  $('rows').innerHTML = shown.length ? shown.map(l => `
+    <tr>
+      <td><div class="name">${esc(l.name)}</div>
+          <div class="meta">${esc(l.area)}${l.rating ? ` · ★ ${esc(l.rating)} (${esc(l.reviews)})` : ''}</div>
+          ${ls(l.id).note ? `<div class="meta">📝 ${esc(ls(l.id).note)}</div>` : ''}</td>
+      <td style="white-space:nowrap">${esc(l.display_phone)}</td>
+      <td><span class="chip ${l.s}">${STATUS[l.s]}</span></td>
+      <td><div class="actions">${actionsFor(l)}<button class="ghost" data-id="${esc(l.id)}" data-note>Note</button></div></td>
+    </tr>`).join('') : `<tr><td colspan="4" class="empty">${leads.length ? 'Nothing here.' : 'No leads yet. Run <code>python import-leads.py</code>, then reload.'}</td></tr>`
+}
+
+$('rows').addEventListener('click', async e => {
+  const btn = e.target.closest('button'); if (!btn) return
+  const id = btn.dataset.id
+  if ('open' in btn.dataset) return openChat(id)
+  if ('guide' in btn.dataset) { if (pasteMode()) await copyPoster(); showGuide(id); return }
+  if ('copy' in btn.dataset) { if (await copyPoster()) toast('Poster copied, press Ctrl+V in the chat'); return }
+  if ('note' in btn.dataset) {
+    const note = prompt('Note for this center', ls(id).note || '')
+    if (note !== null) { ls(id).note = note.trim(); save(); render() }
+    return
+  }
+  setStatus(id, btn.dataset.set)
+})
+
+for (const [id, key] of [['sender', 'sender'], ['template', 'template'], ['limit', 'limit'], ['opener', 'opener'], ['paste', 'paste']])
+  $(id).addEventListener('input', () => { state.settings[key] = $(id).value; save(); render() })
+for (const id of ['search', 'fStatus', 'fArea']) $(id).addEventListener('input', render)
+
+$('posterFile').addEventListener('change', async () => {
+  const f = $('posterFile').files[0]; if (!f) return
+  const r = await fetch('/api/poster', { method: 'PUT', headers: { 'Content-Type': f.type }, body: f })
+  if (!r.ok) return toast((await r.json()).error || 'Upload failed')
+  await loadPoster(); toast('Poster saved')
+})
+
+$('exportBtn').addEventListener('click', () => {
+  const rows = [['Typing Center', 'Area', 'Phone', 'Outreach Status', 'Last update', 'Notes']]
+  for (const l of leads) {
+    const st = ls(l.id), last = st.history.at(-1)
+    rows.push([l.name, l.area, l.display_phone, STATUS[st.status], last ? last.at.slice(0, 16).replace('T', ' ') : '', st.note || ''])
+  }
+  const csv = rows.map(r => r.map(v => `"${String(v).replaceAll('"', '""')}"`).join(',')).join('\r\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }))
+  a.download = `typingo-outreach-${today()}.csv`; a.click()
+})
+
+async function loadPoster() {
+  const r = await fetch('/api/poster?t=' + Date.now())
+  posterBlob = r.ok ? await r.blob() : null
+  $('posterImg').hidden = !posterBlob; $('noPoster').hidden = !!posterBlob
+  if (posterBlob) $('posterImg').src = URL.createObjectURL(posterBlob)
+}
+
+;(async () => {
+  [leads, state] = await Promise.all([fetch('/api/leads').then(r => r.json()), fetch('/api/state').then(r => r.json())])
+  state.settings ||= {}; state.leads ||= {}
+  $('sender').value = state.settings.sender || ''
+  $('template').value = state.settings.template || DEFAULT_TEMPLATE
+  $('limit').value = state.settings.limit || 20
+  $('opener').value = state.settings.opener || 'app'
+  $('paste').value = state.settings.paste || 'preview'
+  for (const a of [...new Set(leads.map(l => l.area))].sort())
+    $('fArea').insertAdjacentHTML('beforeend', `<option>${esc(a)}</option>`)
+  await loadPoster()
+  render()
+})()
+</script>
+</body>
+</html>

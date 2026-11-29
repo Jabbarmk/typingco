@@ -1,0 +1,11 @@
+{
+  "name": "typingo-promote-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local helper for personal, one-by-one WhatsApp outreach to typing centers",
+  "scripts": {
+    "import": "python import-leads.py",
+    "start": "node server.js"
+  }
+}

@@ -10,6 +10,7 @@ import { registerQuotes, sendMail } from './quotes.js'
 import { syncIdDocument, syncCustomerFromDoc, cleanDate, cleanNumber } from './ids.js'
 import { registerRoles, resolveRole, lastAdminGuard } from './roles.js'
 import { authMiddleware, issueToken, setSessionCookie, clearSessionCookie, profileOf, loadSessionUser, hasPerm } from './auth.js'
+import { ensureBranches, registerBranches, assignUsersWithoutBranch } from './branches.js'
 import { registerAccounting, ensureAccountingSchema, syncInvoiceJournal, syncExpenseJournal, removeExpenseJournal } from './accounting.js'
 
 dotenv.config()
@@ -21,11 +22,13 @@ app.use(authMiddleware)                    // every /api route (except login/hea
 try { await repairSchema() } catch (e) { console.error('schema-repair failed:', e.message) }
 await ensureAccountingSchema()
 await ensureInvoiceSettingsSchema()
+try { await ensureBranches() } catch (e) { console.error('branches setup failed:', e.message) }
 registerAccounting(app)
 registerInvoiceSettings(app)
 registerOps(app)
 registerQuotes(app)
 registerRoles(app)
+registerBranches(app)
 
 // ─── AUTH ──────────────────────────────────────────────────
 app.post('/api/auth/login', async (req, res) => {
@@ -153,12 +156,14 @@ app.post('/api/companies', async (req, res) => {
       `INSERT INTO services (company_id,name,category,unit_price,vat_category,is_active,icon) VALUES ${placeholders}`,
       values)
   }
+  await assignUsersWithoutBranch(newCid)              // every company starts with a Main Branch
   const [[company]] = await pool.query('SELECT * FROM companies WHERE id=?', [newCid])
   if (adm) {
     const hash = await bcrypt.hash(adm.password, 10)
     const [u] = await pool.query('INSERT INTO users (name,email,password,role,company_id,is_active,phone) VALUES (?,?,?,?,?,1,?)',
       [adm.name, adm.email, hash, 'admin', newCid, adm.phone])
     company.admin = { id: u.insertId, name: adm.name, email: adm.email }
+    await assignUsersWithoutBranch(newCid)            // the admin works in the new Main Branch
     if (admin.welcome) {
       const login = admin.login_url || ''
       company.welcome = await sendMail({ to: adm.email, fromName: name, subject: `Your ${name} account is ready`,
@@ -248,7 +253,10 @@ app.delete('/api/companies/:id', async (req, res) => {
     await q('subscription_payments','DELETE FROM subscription_payments WHERE company_id=?')
     await q('subscriptions',       'DELETE FROM subscriptions WHERE company_id=?')
     { const [r] = await conn.query('DELETE FROM audit_logs WHERE company_id=? OR user_id IN (SELECT id FROM users WHERE company_id=?)', [id, id]); removed.audit_logs = r.affectedRows }
+    await q('user_branches',       'DELETE ub FROM user_branches ub JOIN users u ON u.id=ub.user_id WHERE u.company_id=?')
     await q('users',               'DELETE FROM users WHERE company_id=?')
+    await q('doc_sequences',       'DELETE FROM doc_sequences WHERE company_id=?')
+    await q('branches',            'DELETE FROM branches WHERE company_id=?')
     await q('companies',           'DELETE FROM companies WHERE id=?')
     await conn.commit()
     res.json({ ok: true, deleted: co.name, removed })
@@ -327,6 +335,7 @@ app.post('/api/users', async (req, res) => {
       'INSERT INTO users (name,email,password,role,role_id,company_id,is_active,phone,department,job_title,commission_rate) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       [name, email, hash, type, rid, company_id||null, is_active===false ? 0 : 1,
        phone||null, department||null, job_title||null, rate])
+    if (company_id) await assignUsersWithoutBranch(company_id)     // new staff start in the main branch
     const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [r.insertId])
     res.status(201).json(row)
   } catch(e) {
@@ -380,6 +389,7 @@ app.delete('/api/users/:id', async (req, res) => {
   if (cur.id === req.auth.userId) return res.status(400).json({ error: 'You cannot delete your own account' })
   if (cur && cur.role === 'admin' && cur.is_active && await lastAdminGuard(cur.company_id, cur.id))
     return res.status(409).json({ error: 'Keep at least one active Admin. Make someone else an Admin first.' })
+  await pool.query('DELETE FROM user_branches WHERE user_id=?', [req.params.id])
   await pool.query('DELETE FROM users WHERE id=?', [req.params.id])
   res.json({ ok: true })
 })

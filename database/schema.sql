@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS plans (
   price_monthly DECIMAL(10,2)  NOT NULL,
   price_annual  DECIMAL(10,2)  NOT NULL,
   max_users     INT            NOT NULL DEFAULT 3,
+  max_branches  INT            NULL,                -- NULL = unlimited
   features      JSON,
   is_active     TINYINT(1)     NOT NULL DEFAULT 1,
   created_at    TIMESTAMP      DEFAULT CURRENT_TIMESTAMP
@@ -38,6 +39,8 @@ CREATE TABLE IF NOT EXISTS companies (
   plan_id         INT,
   status          ENUM('trial','active','suspended','cancelled') DEFAULT 'trial',
   trial_ends_at   DATE,
+  max_branches    INT           NULL,               -- override for this client; NULL = the plan's limit
+  branch_config   TEXT          NULL,               -- JSON: customers / pricing / numbering shared or per branch (see server/branches.js)
   created_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
   updated_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (plan_id) REFERENCES plans(id)
@@ -83,6 +86,7 @@ CREATE TABLE IF NOT EXISTS users (
   department   VARCHAR(100)  NULL,
   job_title    VARCHAR(100)  NULL,
   commission_rate DECIMAL(5,2) NOT NULL DEFAULT 0,      -- % of service income earned by this staff member
+  default_branch_id INT      NULL,                      -- branch chosen at sign-in when the user has several
   role_id      INT           NULL,                      -- the role (set of permissions) from the roles table; role above stays as the base type
   last_login   TIMESTAMP     NULL,
   session_version INT        NOT NULL DEFAULT 0,          -- bumped on password change / deactivation: ends that user's sign-in sessions
@@ -107,6 +111,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   user_id      INT,
   company_id   INT,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
   action       VARCHAR(100)  NOT NULL,
   target       VARCHAR(200),
   ip_address   VARCHAR(45),
@@ -118,12 +123,62 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 -- ============================================================
+-- BRANCHES — a company (client) can run several centres
+-- ============================================================
+
+CREATE TABLE IF NOT EXISTS branches (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  company_id     INT           NOT NULL,
+  name           VARCHAR(150)  NOT NULL,
+  name_ar        VARCHAR(150)  NULL,
+  code           VARCHAR(10)   NOT NULL,                -- short code (DXB, SHJ…) used in document numbers
+  address        VARCHAR(255)  NULL,
+  phone          VARCHAR(30)   NULL,
+  email          VARCHAR(150)  NULL,
+  emirate        VARCHAR(50)   NULL,
+  trade_license  VARCHAR(50)   NULL,
+  trn            VARCHAR(15)   NULL,                    -- NULL = the company's TRN
+  legal_name     VARCHAR(150)  NULL,                    -- NULL = the company's name
+  legal_name_ar  VARCHAR(150)  NULL,
+  is_main        TINYINT(1)    NOT NULL DEFAULT 0,
+  is_active      TINYINT(1)    NOT NULL DEFAULT 1,
+  created_at     TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
+  updated_at     TIMESTAMP     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_branch_code (company_id, code),
+  FOREIGN KEY (company_id) REFERENCES companies(id)
+);
+
+-- which branches a user may work in (users with the all_branches permission see every branch)
+CREATE TABLE IF NOT EXISTS user_branches (
+  user_id    INT NOT NULL,
+  branch_id  INT NOT NULL,
+  PRIMARY KEY (user_id, branch_id),
+  KEY idx_ub_branch (branch_id)
+);
+
+-- next document number per company, branch (0 = one shared series) and document type
+CREATE TABLE IF NOT EXISTS doc_sequences (
+  company_id INT         NOT NULL,
+  branch_id  INT         NOT NULL DEFAULT 0,
+  doc_type   VARCHAR(20) NOT NULL,
+  next_no    INT         NOT NULL DEFAULT 1,
+  PRIMARY KEY (company_id, branch_id, doc_type)
+);
+
+-- one-time data steps already applied (server/branches.js)
+CREATE TABLE IF NOT EXISTS app_migrations (
+  name    VARCHAR(100) PRIMARY KEY,
+  ran_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================
 -- TYPING CENTRE ERP LAYER (per-company)
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS customers (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   company_id    INT           NOT NULL,
+  branch_id    INT           NULL,                  -- NULL = shared by every branch
   name          VARCHAR(150)  NOT NULL,
   phone         VARCHAR(30),
   email         VARCHAR(150),
@@ -158,7 +213,8 @@ CREATE TABLE IF NOT EXISTS services (
 CREATE TABLE IF NOT EXISTS invoices (
   id              INT AUTO_INCREMENT PRIMARY KEY,
   company_id      INT            NOT NULL,
-  invoice_number  VARCHAR(30)    NOT NULL UNIQUE,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
+  invoice_number  VARCHAR(30)    NOT NULL       ,
   type            ENUM('tax_invoice','credit_note','debit_note') DEFAULT 'tax_invoice',
   customer_id     INT,
   customer_name   VARCHAR(150),
@@ -178,7 +234,8 @@ CREATE TABLE IF NOT EXISTS invoices (
   created_by_name VARCHAR(100)   NULL,
   created_at      TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (company_id)  REFERENCES companies(id),
-  FOREIGN KEY (customer_id) REFERENCES customers(id)
+  FOREIGN KEY (customer_id) REFERENCES customers(id),
+  UNIQUE KEY uq_invoice_number (company_id, invoice_number)
 );
 
 CREATE TABLE IF NOT EXISTS invoice_lines (
@@ -199,7 +256,8 @@ CREATE TABLE IF NOT EXISTS invoice_lines (
 CREATE TABLE IF NOT EXISTS applications (
   id              INT AUTO_INCREMENT PRIMARY KEY,
   company_id      INT           NOT NULL,
-  app_number      VARCHAR(30)   NOT NULL UNIQUE,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
+  app_number      VARCHAR(30)   NOT NULL       ,
   customer_id     INT,
   customer_name   VARCHAR(150),
   service_type    VARCHAR(150)  NOT NULL,
@@ -217,7 +275,8 @@ CREATE TABLE IF NOT EXISTS applications (
   created_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
   updated_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (company_id)  REFERENCES companies(id),
-  FOREIGN KEY (customer_id) REFERENCES customers(id)
+  FOREIGN KEY (customer_id) REFERENCES customers(id),
+  UNIQUE KEY uq_app_number (company_id, app_number)
 );
 
 CREATE TABLE IF NOT EXISTS application_history (
@@ -250,6 +309,7 @@ CREATE TABLE IF NOT EXISTS chart_of_accounts (
 CREATE TABLE IF NOT EXISTS journal_entries (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   company_id   INT           NOT NULL,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
   je_number    VARCHAR(30)   NOT NULL,
   reference    VARCHAR(100),
   description  TEXT,
@@ -278,6 +338,7 @@ CREATE TABLE IF NOT EXISTS journal_lines (
 CREATE TABLE IF NOT EXISTS expenses (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   company_id   INT           NOT NULL,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
   expense_date DATE          NOT NULL,
   category     VARCHAR(80)   NOT NULL DEFAULT 'General',
   description  VARCHAR(255)  NOT NULL,
@@ -294,6 +355,7 @@ CREATE TABLE IF NOT EXISTS expenses (
 CREATE TABLE IF NOT EXISTS cash_vouchers (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   company_id   INT NOT NULL,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
   voucher_no   VARCHAR(30) NOT NULL,
   type         ENUM('bank_receipt','bank_payment','petty_in','petty_out') NOT NULL,
   voucher_date DATE NOT NULL,
@@ -378,6 +440,7 @@ CREATE TABLE IF NOT EXISTS einvoice_settings (
 CREATE TABLE IF NOT EXISTS leads (
   id           INT AUTO_INCREMENT PRIMARY KEY,
   company_id   INT           NOT NULL,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
   name         VARCHAR(150)  NOT NULL,
   phone        VARCHAR(30),
   email        VARCHAR(150),
@@ -391,7 +454,8 @@ CREATE TABLE IF NOT EXISTS leads (
 CREATE TABLE IF NOT EXISTS quotations (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   company_id    INT           NOT NULL,
-  quote_number  VARCHAR(30)   NOT NULL UNIQUE,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
+  quote_number  VARCHAR(30)   NOT NULL       ,
   lead_id       INT           DEFAULT NULL,
   lead_name     VARCHAR(150),
   lead_phone    VARCHAR(30),
@@ -410,7 +474,8 @@ CREATE TABLE IF NOT EXISTS quotations (
   created_by    INT           DEFAULT NULL,
   created_at    TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (company_id) REFERENCES companies(id)
+  FOREIGN KEY (company_id) REFERENCES companies(id),
+  UNIQUE KEY uq_quote_number (company_id, quote_number)
 );
 
 CREATE TABLE IF NOT EXISTS quotation_lines (
@@ -434,6 +499,7 @@ CREATE TABLE IF NOT EXISTS quotation_lines (
 CREATE TABLE IF NOT EXISTS documents (
   id              INT AUTO_INCREMENT PRIMARY KEY,
   company_id      INT          NOT NULL,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
   customer_id     INT,
   application_id  INT,
   name            VARCHAR(200) NOT NULL,
@@ -456,6 +522,7 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE TABLE IF NOT EXISTS reminder_log (
   id            INT AUTO_INCREMENT PRIMARY KEY,
   company_id    INT          NOT NULL,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
   document_id   INT          NULL,
   customer_id   INT          NULL,
   channel       VARCHAR(20)  NOT NULL DEFAULT 'whatsapp',
@@ -474,6 +541,7 @@ CREATE TABLE IF NOT EXISTS reminder_log (
 CREATE TABLE IF NOT EXISTS shifts (
   id             INT AUTO_INCREMENT PRIMARY KEY,
   company_id     INT           NOT NULL,
+  branch_id    INT           NULL,                  -- the branch it belongs to (see branches)
   user_id        INT           NULL,
   user_name      VARCHAR(100)  NULL,
   opened_at      TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -496,10 +564,10 @@ CREATE TABLE IF NOT EXISTS shifts (
 -- SEED DATA
 -- ============================================================
 
-INSERT INTO plans (name, price_monthly, price_annual, max_users, features) VALUES
-('Starter',      1200.00, 12000.00,  3,  '["POS & Sales","Customer management","Basic reports","Email support"]'),
-('Professional', 2500.00, 25000.00,  10, '["Full accounting","Application tracking","Document management","WhatsApp notifications","UAE VAT reports","Priority support"]'),
-('Enterprise',   4500.00, 48000.00,  999,'["All Professional features","UAE e-invoicing","Multi-branch","Custom integrations","Dedicated account manager","SLA 99.9%"]')
+INSERT INTO plans (name, price_monthly, price_annual, max_users, max_branches, features) VALUES
+('Starter',      1200.00, 12000.00,  3,  1,    '["POS & Sales","Customer management","Basic reports","Email support"]'),
+('Professional', 2500.00, 25000.00,  10, 3,    '["Full accounting","Application tracking","Document management","WhatsApp notifications","UAE VAT reports","Priority support"]'),
+('Enterprise',   4500.00, 48000.00,  999,NULL, '["All Professional features","UAE e-invoicing","Multi-branch","Custom integrations","Dedicated account manager","SLA 99.9%"]')
 ON DUPLICATE KEY UPDATE name=name;
 
 INSERT INTO companies (name, name_ar, trn, cr_number, email, phone, address, emirate, plan_id, status) VALUES

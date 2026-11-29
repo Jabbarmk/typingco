@@ -10,7 +10,8 @@
   const errMsg = e => { let m = (e && e.message) || 'Something went wrong'; try { m = JSON.parse(m).error || m } catch (_) {} return m }
 
   const ALL = ['pos', 'quotations', 'sales_view', 'sales_edit', 'customers_view', 'customers_edit', 'customers_delete', 'applications', 'documents_view', 'documents_edit',
-    'documents_delete', 'renewals', 'services_edit', 'expenses', 'accounting', 'vat', 'reports', 'profit', 'cash_own', 'staff_report', 'settings', 'users_manage', 'einvoice']
+    'documents_delete', 'renewals', 'services_edit', 'expenses', 'accounting', 'vat', 'reports', 'profit', 'cash_own', 'staff_report', 'settings', 'users_manage', 'einvoice', 'all_branches', 'branches_manage']
+  const ADMIN_ONLY = ['users_manage', 'branches_manage']
   // used only until the real list arrives from the server (or if it cannot be reached)
   const OPERATOR = ['pos', 'quotations', 'sales_view', 'customers_view', 'customers_edit', 'applications', 'documents_view', 'documents_edit', 'renewals', 'cash_own']
   const PAGE_PERM = {
@@ -24,7 +25,7 @@
     if (!p) return true
     if (PERMS.set) return PERMS.set.has(p)
     if (['superadmin', 'admin'].includes(_SESSION.role)) return true
-    if (_SESSION.role === 'manager') return p !== 'users_manage'
+    if (_SESSION.role === 'manager') return !ADMIN_ONLY.includes(p)
     return OPERATOR.includes(p)
   }
   window.canPage = id => { const need = PAGE_PERM[id]; return !need || need.some(p => can(p)) }
@@ -131,7 +132,7 @@
     $('role-perms').innerHTML = (locked ? '<div class="ops-note" style="margin-bottom:10px;">Admin always has every permission, so the company can never be locked out.</div>' : '') +
       groups.map(g => `<div class="perm-group"><h5><span>${esc(g)}</span>${locked ? '' : `<button type="button" data-group="${esc(g)}">select all</button>`}</h5><div class="perm-grid">` +
         CATALOGUE.filter(p => p.group === g).map(p => {
-          const adminOnly = p.id === 'users_manage' && !locked       // only Admin can manage users and roles
+          const adminOnly = ADMIN_ONLY.includes(p.id) && !locked     // only Admin can manage users, roles and branches
           return `<label class="${locked || adminOnly ? 'off' : ''}"><input type="checkbox" value="${p.id}" ${has.has(p.id) && !adminOnly ? 'checked' : ''} ${locked || adminOnly ? 'disabled' : ''}> ${esc(p.label)}${adminOnly ? ' <small>(Admin only)</small>' : ''}</label>`
         }).join('') + '</div></div>').join('')
     $('role-perms').querySelectorAll('[data-group]').forEach(b => { b.onclick = () => { const boxes = [...b.closest('.perm-group').querySelectorAll('input:not(:disabled)')]; const on = boxes.some(x => !x.checked); boxes.forEach(x => { x.checked = on }) } })

@@ -9,6 +9,7 @@ import { registerOps } from './ops.js'
 import { registerQuotes, sendMail } from './quotes.js'
 import { syncIdDocument, syncCustomerFromDoc, cleanDate, cleanNumber } from './ids.js'
 import { registerRoles, resolveRole, lastAdminGuard } from './roles.js'
+import { authMiddleware, issueToken, setSessionCookie, clearSessionCookie, profileOf, loadSessionUser, hasPerm } from './auth.js'
 import { registerAccounting, ensureAccountingSchema, syncInvoiceJournal, syncExpenseJournal, removeExpenseJournal } from './accounting.js'
 
 dotenv.config()
@@ -16,6 +17,7 @@ dotenv.config()
 const app = express()
 app.use(cors())
 app.use(express.json({ limit: '3mb' }))   // logos are sent as data URLs
+app.use(authMiddleware)                    // every /api route (except login/health) needs a signed-in session
 try { await repairSchema() } catch (e) { console.error('schema-repair failed:', e.message) }
 await ensureAccountingSchema()
 await ensureInvoiceSettingsSchema()
@@ -30,7 +32,7 @@ app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body
   if (!email || !password) return res.status(400).json({ error: 'Email and password required' })
   const [[user]] = await pool.query(
-    `SELECT u.id,u.name,u.email,u.password,u.role,u.is_active,u.company_id,
+    `SELECT u.id,u.name,u.email,u.password,u.role,u.is_active,u.company_id,u.session_version,
             c.name AS company_name, c.status AS company_status
      FROM users u LEFT JOIN companies c ON u.company_id=c.id
      WHERE u.email=?`, [email])
@@ -42,17 +44,17 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(403).json({ error: 'Company account is suspended — contact support' })
   // Update last_login
   await pool.query('UPDATE users SET last_login=NOW() WHERE id=?', [user.id])
-  res.json({
-    id:           user.id,
-    name:         user.name,
-    email:        user.email,
-    role:         user.role,
-    company_id:   user.company_id,
-    company_name: user.company_name,
-  })
+  setSessionCookie(req, res, issueToken(user))
+  res.json(profileOf(user))
 })
 
-app.post('/api/auth/logout', (req, res) => res.json({ ok: true }))
+app.post('/api/auth/logout', (req, res) => { clearSessionCookie(req, res); res.json({ ok: true }) })
+
+// who is signed in (the browser checks this on load; an old or expired session gets 401 → login page)
+app.get('/api/auth/me', async (req, res) => {
+  const u = await loadSessionUser(req.auth.userId)
+  res.json(profileOf(u))
+})
 
 // ─── Health ────────────────────────────────────────────────
 app.get('/api/health', async (req, res) => {
@@ -175,10 +177,17 @@ app.get('/api/companies/:id', async (req, res) => {
   res.json(row)
 })
 
+// Company profile. Staff (with the settings permission) edit their own company's details;
+// plan, status and trial dates are Super Admin only. Only known columns are written.
+const COMPANY_PROFILE_COLS = ['name', 'name_ar', 'trn', 'cr_number', 'email', 'phone', 'address', 'emirate', 'country_code', 'logo_url']
+const COMPANY_ADMIN_COLS   = ['plan_id', 'status', 'trial_ends_at']
 app.patch('/api/companies/:id', async (req, res) => {
-  const fields = Object.keys(req.body).map(k => `${k}=?`).join(',')
-  const vals   = [...Object.values(req.body), req.params.id]
-  await pool.query(`UPDATE companies SET ${fields} WHERE id=?`, vals)
+  if (!req.auth.isSuper && !await hasPerm(req, 'settings')) return res.status(403).json({ error: 'Not allowed' })
+  const allowed = req.auth.isSuper ? [...COMPANY_PROFILE_COLS, ...COMPANY_ADMIN_COLS] : COMPANY_PROFILE_COLS
+  const upd = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)))
+  if (!Object.keys(upd).length) return res.status(400).json({ error: 'Nothing to update' })
+  const fields = Object.keys(upd).map(k => `\`${k}\`=?`).join(',')
+  await pool.query(`UPDATE companies SET ${fields} WHERE id=?`, [...Object.values(upd), req.params.id])
   const [[row]] = await pool.query('SELECT * FROM companies WHERE id=?', [req.params.id])
   res.json(row)
 })
@@ -279,8 +288,11 @@ const USER_SELECT = `SELECT u.id,u.name,u.email,u.role,u.role_id,r.name AS role_
   u.company_id,u.phone,u.department,u.job_title,u.commission_rate,c.name AS company_name
   FROM users u LEFT JOIN companies c ON u.company_id=c.id LEFT JOIN roles r ON r.id=u.role_id`
 
+// Staff only ever see and manage users of their own company; only Super Admin can make Super Admins.
+const ownCompany = (req, cid) => req.auth.isSuper || (cid != null && Number(cid) === Number(req.auth.companyId))
+
 app.get('/api/users', async (req, res) => {
-  const { company_id } = req.query
+  const company_id = req.auth.isSuper ? req.query.company_id : req.auth.companyId
   let sql = USER_SELECT
   const params = []
   if (company_id) { sql += ' WHERE u.company_id=?'; params.push(company_id) }
@@ -291,13 +303,16 @@ app.get('/api/users', async (req, res) => {
 
 app.get('/api/users/:id', async (req, res) => {
   const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [req.params.id])
-  if (!row) return res.status(404).json({ error: 'Not found' })
+  if (!row || !ownCompany(req, row.company_id)) return res.status(404).json({ error: 'Not found' })
   res.json(row)
 })
 
 app.post('/api/users', async (req, res) => {
-  const { name, email, password, role, role_id, company_id, is_active, phone, department, job_title, commission_rate } = req.body
+  const { name, email, password, role, role_id, is_active, phone, department, job_title, commission_rate } = req.body
   if (!name || !email || !password) return res.status(400).json({ error: 'name, email, password required' })
+  if (!await hasPerm(req, 'users_manage')) return res.status(403).json({ error: 'Not allowed' })
+  const company_id = req.auth.isSuper ? req.body.company_id : req.auth.companyId
+  if (!req.auth.isSuper && (role === 'superadmin' || !company_id)) return res.status(403).json({ error: 'Not allowed' })
   const hash = await bcrypt.hash(password, 10)
   const rate = Math.min(Math.max(parseFloat(commission_rate) || 0, 0), 100)
   // a chosen role sets the permissions; the legacy type (admin / manager / operator) follows from it
@@ -324,7 +339,11 @@ app.patch('/api/users/:id', async (req, res) => {
   const { name, email, password, role, role_id, company_id, is_active, phone, department, job_title, commission_rate } = req.body
   const updates = {}
   const [[cur]] = await pool.query('SELECT id, role, company_id, is_active FROM users WHERE id=?', [req.params.id])
-  if (!cur) return res.status(404).json({ error: 'Not found' })
+  if (!cur || !ownCompany(req, cur.company_id)) return res.status(404).json({ error: 'Not found' })
+  if (!req.auth.isSuper) {
+    if (!await hasPerm(req, 'users_manage')) return res.status(403).json({ error: 'Not allowed' })
+    if (cur.role === 'superadmin' || role === 'superadmin' || company_id !== undefined) return res.status(403).json({ error: 'Not allowed' })
+  }
   if (commission_rate !== undefined) updates.commission_rate = Math.min(Math.max(parseFloat(commission_rate) || 0, 0), 100)
   if (name !== undefined)       updates.name       = name
   if (email !== undefined)      updates.email      = email
@@ -347,13 +366,18 @@ app.patch('/api/users/:id', async (req, res) => {
   if (password) updates.password = await bcrypt.hash(password, 10)
   if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' })
   const fields = Object.keys(updates).map(k => `${k}=?`).join(',')
-  await pool.query(`UPDATE users SET ${fields} WHERE id=?`, [...Object.values(updates), req.params.id])
+  // a new password or deactivation signs the person out everywhere
+  const endSessions = !!password || updates.is_active === 0 || updates.company_id !== undefined
+  await pool.query(`UPDATE users SET ${fields}${endSessions ? ', session_version=session_version+1' : ''} WHERE id=?`, [...Object.values(updates), req.params.id])
   const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [req.params.id])
   res.json(row)
 })
 
 app.delete('/api/users/:id', async (req, res) => {
   const [[cur]] = await pool.query('SELECT id, role, company_id, is_active FROM users WHERE id=?', [req.params.id])
+  if (!cur || !ownCompany(req, cur.company_id)) return res.status(404).json({ error: 'Not found' })
+  if (!req.auth.isSuper && (cur.role === 'superadmin' || !await hasPerm(req, 'users_manage'))) return res.status(403).json({ error: 'Not allowed' })
+  if (cur.id === req.auth.userId) return res.status(400).json({ error: 'You cannot delete your own account' })
   if (cur && cur.role === 'admin' && cur.is_active && await lastAdminGuard(cur.company_id, cur.id))
     return res.status(409).json({ error: 'Keep at least one active Admin. Make someone else an Admin first.' })
   await pool.query('DELETE FROM users WHERE id=?', [req.params.id])
@@ -370,7 +394,12 @@ app.get('/api/audit', async (req, res) => {
 })
 
 app.post('/api/audit', async (req, res) => {
-  const { user_id, company_id, action, target, ip_address, result, meta } = req.body
+  const { action, target, result, meta } = req.body
+  if (!action) return res.status(400).json({ error: 'action required' })
+  // who and which company come from the session, not from the request
+  const user_id = req.auth.userId
+  const company_id = req.auth.isSuper ? (req.body.company_id || null) : req.auth.companyId
+  const ip_address = req.ip
   await pool.query(
     'INSERT INTO audit_logs (user_id,company_id,action,target,ip_address,result,meta) VALUES (?,?,?,?,?,?,?)',
     [user_id||null, company_id||null, action, target||null, ip_address||null, result||'success', JSON.stringify(meta||{})])

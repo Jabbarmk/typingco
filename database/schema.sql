@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS users (
   commission_rate DECIMAL(5,2) NOT NULL DEFAULT 0,      -- % of service income earned by this staff member
   role_id      INT           NULL,                      -- the role (set of permissions) from the roles table; role above stays as the base type
   last_login   TIMESTAMP     NULL,
+  session_version INT        NOT NULL DEFAULT 0,          -- bumped on password change / deactivation: ends that user's sign-in sessions
   created_at   TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (company_id) REFERENCES companies(id)
 );

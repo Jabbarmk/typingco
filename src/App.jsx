@@ -154,12 +154,28 @@ export default function App() {
       .catch(() => setDbOk(false))
   }, [])
 
+  // The saved profile is only for display; the server's sign-in cookie decides. A session from before
+  // sign-in cookies existed (or an expired one) gets 401 here and goes back to the login page.
+  useEffect(() => {
+    if (!user) return
+    fetch(`${API}/auth/me`).then(async r => {
+      if (r.status === 401 || r.status === 403) { clearSession(); setUser(null); return }
+      if (r.ok) {
+        const me = await r.json()
+        if (me.id !== user.id || me.role !== user.role || me.company_id !== user.company_id) {
+          saveSession(me); setUser(me); setPhase(me.role === 'superadmin' ? 'superadmin' : 'erp')
+        }
+      }
+    }).catch(() => {})                       // server unreachable: the DB banner already says so
+  }, [])
+
   function handleLogin(userData) {
     setUser(userData)
     setPhase(userData.role === 'superadmin' ? 'superadmin' : 'erp')
   }
 
   function handleLogout() {
+    fetch(`${API}/auth/logout`, { method: 'POST' }).catch(() => {})
     clearSession()
     setUser(null)
     setPhase('erp')

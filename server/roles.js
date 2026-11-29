@@ -76,6 +76,15 @@ export async function lastAdminGuard(cid, exceptUserId) {
   return r.n === 0
 }
 
+// changing roles is part of managing users
+async function canManage(req, res) {
+  if (req.auth?.isSuper) return true
+  const p = await permissionsFor(req.auth?.userId)
+  if (p && p.permissions.includes('users_manage')) return true
+  res.status(403).json({ error: 'Not allowed' })
+  return false
+}
+
 export function registerRoles(app) {
   const shape = (r, count) => ({ id: r.id, name: r.name, description: r.description, base: r.base, is_system: !!r.is_system, permissions: parse(r.permissions), users: count || 0 })
 
@@ -91,6 +100,7 @@ export function registerRoles(app) {
   })
 
   app.post('/api/:cid/roles', async (req, res) => {
+    if (!await canManage(req, res)) return
     const name = String(req.body?.name || '').trim().slice(0, 60)
     if (!name) return res.status(400).json({ error: 'Give the role a name' })
     await ensureRoles(req.params.cid)
@@ -104,6 +114,7 @@ export function registerRoles(app) {
   })
 
   app.patch('/api/:cid/roles/:id', async (req, res) => {
+    if (!await canManage(req, res)) return
     const [[role]] = await pool.query('SELECT * FROM roles WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
     if (!role) return res.status(404).json({ error: 'Role not found' })
     const upd = {}
@@ -124,6 +135,7 @@ export function registerRoles(app) {
   })
 
   app.delete('/api/:cid/roles/:id', async (req, res) => {
+    if (!await canManage(req, res)) return
     const [[role]] = await pool.query('SELECT * FROM roles WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
     if (!role) return res.status(404).json({ error: 'Role not found' })
     if (role.is_system) return res.status(400).json({ error: 'Built-in roles cannot be deleted' })
@@ -135,7 +147,7 @@ export function registerRoles(app) {
 
   // the logged-in person's permissions (the browser hides what they may not use)
   app.get('/api/:cid/me/permissions', async (req, res) => {
-    const p = await permissionsFor(req.query.user_id)
+    const p = await permissionsFor(req.auth.userId)      // always the signed-in person, whatever the URL says
     if (!p) return res.status(404).json({ error: 'User not found' })
     res.json(p)
   })

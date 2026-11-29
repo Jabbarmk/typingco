@@ -92,16 +92,22 @@ async function columnExists(table, col) {
   return r.n > 0
 }
 
-// A document-number column that is UNIQUE on its own (across all companies) becomes UNIQUE per company
-async function uniquePerCompany(table, col) {
+// A document-number column that is UNIQUE on its own (across all companies) becomes UNIQUE per company.
+// Done in one ALTER (drop the old index, add the new one), so the number is never left without a unique rule and an
+// old index that already uses the name uq_<col> (as on databases built by earlier versions) is simply replaced.
+export async function uniquePerCompany(table, col) {
   const [idx] = await pool.query(
-    `SELECT INDEX_NAME AS name, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols
-     FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND NON_UNIQUE=0 AND INDEX_NAME<>'PRIMARY'
+    `SELECT INDEX_NAME AS name, MIN(NON_UNIQUE) = 0 AS is_unique, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols
+     FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME<>'PRIMARY'
      GROUP BY INDEX_NAME`, [table])
-  if (!idx.some(i => i.cols === `company_id,${col}`))
-    await pool.query(`ALTER TABLE \`${table}\` ADD UNIQUE KEY \`uq_${col}\` (company_id, \`${col}\`)`)
-  for (const i of idx.filter(i => i.cols === col))
-    await pool.query(`ALTER TABLE \`${table}\` DROP INDEX \`${i.name}\``)
+  const drops = idx.filter(i => i.is_unique && i.cols === col).map(i => i.name)
+  const parts = drops.map(n => `DROP INDEX \`${n}\``)
+  if (!idx.some(i => i.is_unique && i.cols === `company_id,${col}`)) {
+    let name = `uq_${col}`
+    if (idx.some(i => i.name === name) && !drops.includes(name)) name = `uq_${col}_company`   // the name is taken by some other index
+    parts.push(`ADD UNIQUE KEY \`${name}\` (company_id, \`${col}\`)`)
+  }
+  if (parts.length) await pool.query(`ALTER TABLE \`${table}\` ${parts.join(', ')}`)
 }
 
 async function addIndex(table, name, cols) {

@@ -215,6 +215,13 @@
 
   window.SABranches = { loadFor, open: openBranch, save: saveBranch, toggle: toggleBranch }
 
+  // Open a client's ERP in the "Company ERP" tab (the app around this page switches to it, on "All branches")
+  window.openClientDashboard = id => {
+    const c = (typeof companies !== 'undefined' ? companies : []).find(x => x.id === id)
+    if (window.parent === window) return showToast('Open the Super Admin from the main app to preview a client')
+    window.parent.postMessage({ type: 'tg-preview', cid: id, name: c ? c.name : '' }, window.location.origin)
+  }
+
   function start() { loadPlans() }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
   else start()

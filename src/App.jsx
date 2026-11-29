@@ -227,6 +227,20 @@ export default function App() {
   const [dbOk, setDbOk]   = useState(null)
   const [checked, setChecked] = useState(() => !getSession())   // saved session confirmed by the server
   const [, setPicked] = useState(0)                              // re-render after a branch is chosen
+  // Super Admin: which client the "Company ERP" tab shows (chosen with Dashboard on the Companies list)
+  const [preview, setPreview] = useState(() => { try { return JSON.parse(localStorage.getItem('tg_preview')) } catch { return null } })
+  useEffect(() => {
+    const onMsg = e => {
+      if (e.origin !== window.location.origin || !e.data || e.data.type !== 'tg-preview') return
+      const p = { cid: Number(e.data.cid), name: String(e.data.name || '') }
+      if (!p.cid) return
+      localStorage.setItem('tg_preview', JSON.stringify(p))
+      const u = getSession(); if (u) setBranch(u.id, 'all')       // open the client on "All branches"
+      setPreview(p); setPhase('erp')
+    }
+    window.addEventListener('message', onMsg)
+    return () => window.removeEventListener('message', onMsg)
+  }, [])
   // For superadmin: which sub-view; for company staff: always 'erp'
   const [phase, setPhase] = useState(() => {
     const s = getSession()
@@ -276,10 +290,11 @@ export default function App() {
       onPick={id => { setBranch(user.id, id); setPicked(n => n + 1) }} />
 
   const isSuperAdmin = user.role === 'superadmin'
-  const companyId    = user.company_id || 1
+  const companyId    = isSuperAdmin ? (preview?.cid || 1) : user.company_id
+  const companyName  = isSuperAdmin ? (preview?.name || '') : (user.company_name || '')
 
   // Build iframe src with user context
-  const erpSrc   = `/phases/erp.html?cid=${companyId}&uid=${user.id}&uname=${encodeURIComponent(user.name)}&role=${user.role}&coname=${encodeURIComponent(user.company_name||'')}`
+  const erpSrc   = `/phases/erp.html?cid=${companyId}&uid=${user.id}&uname=${encodeURIComponent(user.name)}&role=${user.role}&coname=${encodeURIComponent(companyName)}`
   const adminSrc = `/phases/superadmin.html?uid=${user.id}&uname=${encodeURIComponent(user.name)}`
 
   return (
@@ -298,7 +313,7 @@ export default function App() {
         {isSuperAdmin && (
           <>
             <PhaseTab id="superadmin" label="Super Admin" sub="Platform" icon="🏢" active={phase} onClick={setPhase} />
-            <PhaseTab id="erp"        label="Company ERP" sub="Preview"  icon="⚡" active={phase} onClick={setPhase} />
+            <PhaseTab id="erp"        label="Company ERP" sub={preview?.name || 'Preview'}  icon="⚡" active={phase} onClick={setPhase} />
           </>
         )}
 

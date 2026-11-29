@@ -442,6 +442,31 @@ export function registerBranches(app) {
     res.json(row)
   })
 
+  // Branches side by side (dashboard, "All branches" view): only the branches this person may see
+  app.get('/api/:cid/branches/summary', async (req, res) => {
+    const a = req.auth
+    const scope = a.branchScope ? ` AND b.id IN (${a.branchScope.map(Number).filter(Number.isInteger).join(',') || 0})` : ''
+    const uae = 'DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 4 HOUR))'
+    const month = `i.issue_date >= DATE_FORMAT(${uae}, '%Y-%m-01') AND i.issue_date <= ${uae}`
+    const [rows] = await pool.query(
+      `SELECT b.id, b.name, b.code, b.is_main,
+         (SELECT COALESCE(SUM(i.total),0) FROM invoices i WHERE i.company_id=b.company_id AND i.branch_id=b.id AND i.status='posted' AND i.issue_date=${uae}) AS today,
+         (SELECT COUNT(*) FROM invoices i WHERE i.company_id=b.company_id AND i.branch_id=b.id AND i.status='posted' AND i.issue_date=${uae}) AS today_invoices,
+         (SELECT COALESCE(SUM(i.total),0) FROM invoices i WHERE i.company_id=b.company_id AND i.branch_id=b.id AND i.status='posted' AND ${month}) AS month_sales,
+         (SELECT COUNT(*) FROM invoices i WHERE i.company_id=b.company_id AND i.branch_id=b.id AND i.status='posted' AND ${month}) AS month_invoices,
+         (SELECT COALESCE(SUM(e.amount),0) FROM expenses e WHERE e.company_id=b.company_id AND e.branch_id=b.id
+            AND e.expense_date >= DATE_FORMAT(${uae}, '%Y-%m-01') AND e.expense_date <= ${uae}) AS month_expenses,
+         (SELECT COUNT(*) FROM shifts s WHERE s.company_id=b.company_id AND s.branch_id=b.id AND s.status='open') AS open_shifts,
+         (SELECT COUNT(*) FROM applications ap WHERE ap.company_id=b.company_id AND ap.branch_id=b.id AND ap.status NOT IN ('completed','rejected')) AS pending_apps
+       FROM branches b WHERE b.company_id=? AND b.is_active=1${scope} ORDER BY b.is_main DESC, b.name`, [req.params.cid])
+    const num = v => Math.round(Number(v || 0) * 100) / 100
+    const out = rows.map(r => ({ id: r.id, name: r.name, code: r.code, is_main: !!r.is_main, today: num(r.today), today_invoices: r.today_invoices,
+      month_sales: num(r.month_sales), month_invoices: r.month_invoices, month_expenses: num(r.month_expenses), open_shifts: r.open_shifts, pending_apps: r.pending_apps }))
+    const sum = k => num(out.reduce((s, r) => s + Number(r[k]), 0))
+    res.json({ branches: out, totals: { today: sum('today'), today_invoices: sum('today_invoices'), month_sales: sum('month_sales'), month_invoices: sum('month_invoices'),
+      month_expenses: sum('month_expenses'), open_shifts: sum('open_shifts'), pending_apps: sum('pending_apps') } })
+  })
+
   // shared-or-per-branch switches
   app.put('/api/:cid/branch-config', async (req, res) => {
     if (!await canManageBranches(req, res)) return

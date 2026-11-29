@@ -3937,7 +3937,7 @@ function nav(id, btn) {
   document.getElementById('page-mtitle').textContent = titles[id] || id;
   uiAfterNav(id);
   if (id === 'vat')          loadVAT();
-  if (id === 'dashboard')  loadDashboardStats();
+  if (id === 'dashboard')  { loadDashboardStats(); if (window.Branches) Branches.dashBranches() }
   if (id === 'sales')        refreshSales();
   if (id === 'settings')   { loadSettings(); loadEInvSettings(); if (typeof settingsFirstTab === 'function') settingsFirstTab(); }
   if (id === 'accounting')   loadAccounting();
@@ -7732,7 +7732,7 @@ pingDb(); setInterval(pingDb, 60000);
 try { renderCart(); } catch (e) { console.error(e); }
 </script>
 <script src="ops.js?v=2"></script>
-<script src="branches.js?v=4"></script>
+<script src="branches.js?v=5"></script>
 <script src="idscan.js?v=1"></script>
 <script src="idscan-ui.js?v=1"></script>
 <script src="chat-data.js?v=2"></script>

@@ -1631,6 +1631,7 @@ function renderCompanies(list) {
       <td style="font-weight:600;font-variant-numeric:tabular-nums;">${c.mrr>0?'AED '+c.mrr.toLocaleString():'—'}</td>
       <td>
         <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" onclick="openClientDashboard(${c.id})" title="Open this client's ERP: dashboard and branches">Dashboard</button>
           <button class="btn btn-secondary btn-sm" onclick="viewCompany(${c.id})">View</button>
           <button class="btn btn-secondary btn-sm" onclick="manageCompany(${c.id})">Manage</button>
           <button class="btn btn-secondary btn-sm" onclick="openCompanyInvoices(${c.id})" style="color:var(--accent);">Invoices</button>
@@ -2305,4 +2306,4 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') document.querySelectorAll('.modal-overlay').forEach(m => m.hidden = true);
 });
 </script>
-<script src="/phases/sa-branches.js?v=1"></script>
+<script src="/phases/sa-branches.js?v=2"></script>

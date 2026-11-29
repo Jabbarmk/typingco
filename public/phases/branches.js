@@ -376,8 +376,46 @@
       </tbody></table></div>`
   }
 
+  // ─── Dashboard: branches side by side ("All branches" view) ─
+  function switchTo(id) {
+    TG_BRANCH.set(_SESSION.uid, id === 'all' ? 'all' : Number(id))
+    window.location.reload()
+  }
+  async function dashBranches() {
+    const page = $('page-dashboard'); if (!page) return
+    const old = $('dash-branches')
+    const viewingAll = currentBranchId() === 'all' || (currentBranchId() == null && ME && ME.all_branches)
+    if (!ME || !Array.isArray(ME.branches) || ME.branches.length < 2 || !viewingAll) { if (old) old.remove(); return }
+    let r
+    try { r = await apiFetch(`/${CID}/branches/summary`) } catch (e) { return }
+    if (!r.branches || r.branches.length < 2) { if (old) old.remove(); return }
+    const aed = n => 'AED ' + Number(n || 0).toLocaleString('en-AE', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+    const best = Math.max(...r.branches.map(b => b.month_sales), 0)
+    const bar = v => best > 0 ? `<div style="height:4px;border-radius:2px;background:var(--accent-light);margin-top:5px;"><div style="height:4px;border-radius:2px;background:var(--accent);width:${Math.round(v / best * 100)}%;"></div></div>` : ''
+    const html = `<div class="card mb20" id="dash-branches">
+      <div class="card-header"><span class="card-title">Branches</span><span style="font-size:12px;color:var(--fg3);">This month · click a branch to open it</span></div>
+      <div class="tw"><table>
+        <thead><tr><th>Branch</th><th style="text-align:right;">Today</th><th style="text-align:right;">This month</th><th style="text-align:right;">Invoices</th>
+          <th style="text-align:right;">Expenses</th><th style="text-align:right;">Open shifts</th><th style="text-align:right;">Pending apps</th></tr></thead>
+        <tbody>${r.branches.map(b => `<tr class="dash-br-row" data-bid="${b.id}" style="cursor:pointer;" title="Open ${esc(b.name)}">
+          <td><div style="display:flex;align-items:center;gap:8px;"><span class="badge b-gray">${esc(b.code)}</span><b>${esc(b.name)}</b>${b.is_main ? ' <span class="badge b-blue">Main</span>' : ''}</div></td>
+          <td style="text-align:right;">${aed(b.today)}<div style="font-size:11px;color:var(--fg3);">${b.today_invoices} sale${b.today_invoices === 1 ? '' : 's'}</div></td>
+          <td style="text-align:right;font-weight:700;min-width:120px;">${aed(b.month_sales)}${bar(b.month_sales)}</td>
+          <td style="text-align:right;">${b.month_invoices}</td>
+          <td style="text-align:right;">${aed(b.month_expenses)}</td>
+          <td style="text-align:right;">${b.open_shifts ? `<span class="badge b-green">${b.open_shifts}</span>` : '0'}</td>
+          <td style="text-align:right;">${b.pending_apps ? `<span class="badge b-amber">${b.pending_apps}</span>` : '0'}</td></tr>`).join('')}
+          <tr style="background:var(--surface2);font-weight:700;"><td>Total</td><td style="text-align:right;">${aed(r.totals.today)}</td><td style="text-align:right;">${aed(r.totals.month_sales)}</td>
+            <td style="text-align:right;">${r.totals.month_invoices}</td><td style="text-align:right;">${aed(r.totals.month_expenses)}</td>
+            <td style="text-align:right;">${r.totals.open_shifts}</td><td style="text-align:right;">${r.totals.pending_apps}</td></tr>
+        </tbody></table></div></div>`
+    if (old) old.outerHTML = html
+    else { const grid = page.querySelector('.stat-grid'); grid ? grid.insertAdjacentHTML('afterend', html) : page.insertAdjacentHTML('beforeend', html) }
+    $('dash-branches').querySelectorAll('.dash-br-row').forEach(tr => { tr.onclick = () => switchTo(tr.dataset.bid) })
+  }
+
   // ─── Start ──────────────────────────────────────────────────
-  window.Branches = { load, open, save, toggle, makeMain, saveConfig, fillUserField, fillServicePrices, saveServicePrices, focusSwitcher, vatByTrn }
+  window.Branches = { load, open, save, toggle, makeMain, saveConfig, fillUserField, fillServicePrices, saveServicePrices, focusSwitcher, vatByTrn, dashBranches }
 
   async function start() {
     hideSuperOnly()
@@ -386,6 +424,7 @@
     await loadMe()
     renderSwitcher()
     posNotice()
+    dashBranches()
     // the assistant's header says which branch its answers are for
     const cbSub = document.querySelector('#cb-panel .cb-head small'), bv = window.branchViewLabel()
     if (cbSub && bv) cbSub.textContent = `Answering for ${bv} · sales, customers, renewals… or how to do anything`

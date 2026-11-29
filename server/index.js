@@ -10,7 +10,7 @@ import { registerQuotes, sendMail } from './quotes.js'
 import { syncIdDocument, syncCustomerFromDoc, cleanDate, cleanNumber } from './ids.js'
 import { registerRoles, resolveRole, lastAdminGuard } from './roles.js'
 import { authMiddleware, issueToken, setSessionCookie, clearSessionCookie, profileOf, loadSessionUser, hasPerm } from './auth.js'
-import { ensureBranches, registerBranches, assignUsersWithoutBranch } from './branches.js'
+import { ensureBranches, registerBranches, assignUsersWithoutBranch, branchSessionInfo, setUserBranches } from './branches.js'
 import { registerAccounting, ensureAccountingSchema, syncInvoiceJournal, syncExpenseJournal, removeExpenseJournal } from './accounting.js'
 
 dotenv.config()
@@ -48,7 +48,7 @@ app.post('/api/auth/login', async (req, res) => {
   // Update last_login
   await pool.query('UPDATE users SET last_login=NOW() WHERE id=?', [user.id])
   setSessionCookie(req, res, issueToken(user))
-  res.json(profileOf(user))
+  res.json({ ...profileOf(user), ...await branchSessionInfo(user) })
 })
 
 app.post('/api/auth/logout', (req, res) => { clearSessionCookie(req, res); res.json({ ok: true }) })
@@ -56,7 +56,7 @@ app.post('/api/auth/logout', (req, res) => { clearSessionCookie(req, res); res.j
 // who is signed in (the browser checks this on load; an old or expired session gets 401 → login page)
 app.get('/api/auth/me', async (req, res) => {
   const u = await loadSessionUser(req.auth.userId)
-  res.json(profileOf(u))
+  res.json({ ...profileOf(u), ...await branchSessionInfo(u) })
 })
 
 // ─── Health ────────────────────────────────────────────────
@@ -90,7 +90,9 @@ app.get('/api/admin/stats', async (req, res) => {
 // ─── COMPANIES ─────────────────────────────────────────────
 app.get('/api/companies', async (req, res) => {
   const [rows] = await pool.query(`
-    SELECT c.*, p.name AS plan_name, p.price_monthly
+    SELECT c.*, p.name AS plan_name, p.price_monthly, p.max_users AS plan_max_users, p.max_branches AS plan_max_branches,
+           (SELECT COUNT(*) FROM branches b WHERE b.company_id=c.id AND b.is_active=1) AS branch_count,
+           (SELECT COUNT(*) FROM users u WHERE u.company_id=c.id) AS user_count
     FROM companies c LEFT JOIN plans p ON c.plan_id=p.id
     ORDER BY c.created_at DESC`)
   res.json(rows)
@@ -185,11 +187,16 @@ app.get('/api/companies/:id', async (req, res) => {
 // Company profile. Staff (with the settings permission) edit their own company's details;
 // plan, status and trial dates are Super Admin only. Only known columns are written.
 const COMPANY_PROFILE_COLS = ['name', 'name_ar', 'trn', 'cr_number', 'email', 'phone', 'address', 'emirate', 'country_code', 'logo_url']
-const COMPANY_ADMIN_COLS   = ['plan_id', 'status', 'trial_ends_at']
+const COMPANY_ADMIN_COLS   = ['plan_id', 'status', 'trial_ends_at', 'max_branches']
 app.patch('/api/companies/:id', async (req, res) => {
   if (!req.auth.isSuper && !await hasPerm(req, 'settings')) return res.status(403).json({ error: 'Not allowed' })
   const allowed = req.auth.isSuper ? [...COMPANY_PROFILE_COLS, ...COMPANY_ADMIN_COLS] : COMPANY_PROFILE_COLS
   const upd = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)))
+  if ('max_branches' in upd) {
+    const n = upd.max_branches === '' || upd.max_branches == null ? null : parseInt(upd.max_branches)
+    if (n !== null && !(n >= 1)) return res.status(400).json({ error: 'Branch limit must be 1 or more, or empty for the plan limit' })
+    upd.max_branches = n
+  }
   if (!Object.keys(upd).length) return res.status(400).json({ error: 'Nothing to update' })
   const fields = Object.keys(upd).map(k => `\`${k}\`=?`).join(',')
   await pool.query(`UPDATE companies SET ${fields} WHERE id=?`, [...Object.values(upd), req.params.id])
@@ -268,8 +275,50 @@ app.delete('/api/companies/:id', async (req, res) => {
 
 // ─── PLANS ─────────────────────────────────────────────────
 app.get('/api/plans', async (req, res) => {
-  const [rows] = await pool.query('SELECT * FROM plans WHERE is_active=1 ORDER BY price_monthly')
+  const [rows] = await pool.query(
+    `SELECT p.*, (SELECT COUNT(*) FROM companies c WHERE c.plan_id=p.id) AS company_count
+     FROM plans p ${req.query.all ? '' : 'WHERE p.is_active=1'} ORDER BY p.price_monthly`)
   res.json(rows)
+})
+
+// Plan fields Super Admin can set. max_branches: null = unlimited.
+function cleanPlan(b, partial) {
+  const out = {}
+  if (b.name !== undefined) { out.name = String(b.name || '').trim().slice(0, 50); if (!out.name) return { error: 'Give the plan a name' } }
+  else if (!partial) return { error: 'Give the plan a name' }
+  for (const k of ['price_monthly', 'price_annual']) if (b[k] !== undefined) {
+    const n = parseFloat(b[k]); if (!(n >= 0)) return { error: 'Prices must be 0 or more' }; out[k] = Math.round(n * 100) / 100
+  }
+  if (!partial && (out.price_monthly === undefined || out.price_annual === undefined)) return { error: 'Monthly and annual prices are required' }
+  if (b.max_users !== undefined) { const n = parseInt(b.max_users); if (!(n >= 1)) return { error: 'Max users must be 1 or more' }; out.max_users = n }
+  if (b.max_branches !== undefined) {
+    const n = b.max_branches === '' || b.max_branches == null ? null : parseInt(b.max_branches)
+    if (n !== null && !(n >= 1)) return { error: 'Max branches must be 1 or more, or unlimited' }
+    out.max_branches = n
+  }
+  if (b.features !== undefined) out.features = JSON.stringify((Array.isArray(b.features) ? b.features : String(b.features || '').split('\n'))
+    .map(f => String(f).trim()).filter(Boolean).slice(0, 30))
+  if (b.is_active !== undefined) out.is_active = b.is_active ? 1 : 0
+  return { plan: out }
+}
+
+app.post('/api/plans', async (req, res) => {
+  const { plan, error } = cleanPlan(req.body || {}, false)
+  if (error) return res.status(400).json({ error })
+  const cols = Object.keys(plan)
+  const [r] = await pool.query(`INSERT INTO plans (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, cols.map(k => plan[k]))
+  const [[row]] = await pool.query('SELECT * FROM plans WHERE id=?', [r.insertId])
+  res.status(201).json(row)
+})
+
+app.patch('/api/plans/:id', async (req, res) => {
+  const { plan, error } = cleanPlan(req.body || {}, true)
+  if (error) return res.status(400).json({ error })
+  if (!Object.keys(plan).length) return res.status(400).json({ error: 'Nothing to update' })
+  await pool.query(`UPDATE plans SET ${Object.keys(plan).map(k => k + '=?').join(',')} WHERE id=?`, [...Object.values(plan), req.params.id])
+  const [[row]] = await pool.query('SELECT * FROM plans WHERE id=?', [req.params.id])
+  if (!row) return res.status(404).json({ error: 'Plan not found' })
+  res.json(row)
 })
 
 // ─── SUBSCRIPTIONS ─────────────────────────────────────────
@@ -293,7 +342,8 @@ app.post('/api/subscriptions', async (req, res) => {
 
 // ─── USERS ─────────────────────────────────────────────────
 const USER_SELECT = `SELECT u.id,u.name,u.email,u.role,u.role_id,r.name AS role_name,u.is_active,u.last_login,u.created_at,
-  u.company_id,u.phone,u.department,u.job_title,u.commission_rate,c.name AS company_name
+  u.company_id,u.phone,u.department,u.job_title,u.commission_rate,c.name AS company_name,u.default_branch_id,
+  (SELECT GROUP_CONCAT(ub.branch_id ORDER BY ub.branch_id) FROM user_branches ub WHERE ub.user_id=u.id) AS branch_ids
   FROM users u LEFT JOIN companies c ON u.company_id=c.id LEFT JOIN roles r ON r.id=u.role_id`
 
 // Staff only ever see and manage users of their own company; only Super Admin can make Super Admins.
@@ -335,7 +385,10 @@ app.post('/api/users', async (req, res) => {
       'INSERT INTO users (name,email,password,role,role_id,company_id,is_active,phone,department,job_title,commission_rate) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       [name, email, hash, type, rid, company_id||null, is_active===false ? 0 : 1,
        phone||null, department||null, job_title||null, rate])
-    if (company_id) await assignUsersWithoutBranch(company_id)     // new staff start in the main branch
+    if (company_id) {
+      if (Array.isArray(req.body.branch_ids)) await setUserBranches(r.insertId, company_id, req.body.branch_ids, req.body.default_branch_id)
+      else await assignUsersWithoutBranch(company_id)              // new staff start in the main branch
+    }
     const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [r.insertId])
     res.status(201).json(row)
   } catch(e) {
@@ -351,7 +404,9 @@ app.patch('/api/users/:id', async (req, res) => {
   if (!cur || !ownCompany(req, cur.company_id)) return res.status(404).json({ error: 'Not found' })
   if (!req.auth.isSuper) {
     if (!await hasPerm(req, 'users_manage')) return res.status(403).json({ error: 'Not allowed' })
-    if (cur.role === 'superadmin' || role === 'superadmin' || company_id !== undefined) return res.status(403).json({ error: 'Not allowed' })
+    // the ERP's user form sends its own company id; anything else would move the user to another company
+    if (cur.role === 'superadmin' || role === 'superadmin' || (company_id != null && Number(company_id) !== Number(req.auth.companyId)))
+      return res.status(403).json({ error: 'Not allowed' })
   }
   if (commission_rate !== undefined) updates.commission_rate = Math.min(Math.max(parseFloat(commission_rate) || 0, 0), 100)
   if (name !== undefined)       updates.name       = name
@@ -367,13 +422,16 @@ app.patch('/api/users/:id', async (req, res) => {
   // the company must always keep one active admin, or nobody could manage users again
   if (cur.role === 'admin' && cur.is_active && ((updates.role && updates.role !== 'admin') || (is_active !== undefined && !is_active)) && await lastAdminGuard(cur.company_id, cur.id))
     return res.status(409).json({ error: 'Keep at least one active Admin. Make someone else an Admin first.' })
-  if (company_id !== undefined) updates.company_id = company_id || null
+  if (company_id !== undefined && req.auth.isSuper) updates.company_id = company_id || null
   if (is_active !== undefined)  updates.is_active  = is_active ? 1 : 0
   if (phone !== undefined)      updates.phone      = phone || null
   if (department !== undefined) updates.department = department || null
   if (job_title !== undefined)  updates.job_title  = job_title || null
   if (password) updates.password = await bcrypt.hash(password, 10)
-  if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' })
+  const branchChange = Array.isArray(req.body.branch_ids) && cur.company_id
+  if (!Object.keys(updates).length && !branchChange) return res.status(400).json({ error: 'Nothing to update' })
+  if (branchChange) await setUserBranches(cur.id, cur.company_id, req.body.branch_ids, req.body.default_branch_id)
+  if (!Object.keys(updates).length) { const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [req.params.id]); return res.json(row) }
   const fields = Object.keys(updates).map(k => `${k}=?`).join(',')
   // a new password or deactivation signs the person out everywhere
   const endSessions = !!password || updates.is_active === 0 || updates.company_id !== undefined
@@ -525,6 +583,8 @@ app.delete('/api/:cid/services/:id', async (req, res) => {
 // Copies all active services from :cid to every other active company.
 // Skips any service whose name already exists in the target company (case-insensitive).
 app.post('/api/:cid/services/migrate-to-all', async (req, res) => {
+  // writes into every other company, so it is a platform (Super Admin) action
+  if (!req.auth.isSuper) return res.status(403).json({ error: 'Only the platform Super Admin can copy services to all companies' })
   try {
     const srcCid = parseInt(req.params.cid)
     // Get source services

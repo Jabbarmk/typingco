@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import pool from './db.js'
 import { permissionsFor } from './roles.js'
+import { applyBranchContext } from './branches.js'
 
 export const COOKIE = 'tg_session'
 const MAX_AGE_S = 7 * 24 * 3600                   // a week; staff stay signed in across shifts
@@ -120,6 +121,12 @@ export async function authMiddleware(req, res, next) {
       return res.status(403).json({ error: 'Not allowed' })
     const cm = req.path.match(/^\/api\/companies\/(\d+)$/)
     if (cm && Number(cm[1]) !== Number(u.company_id)) return res.status(403).json({ error: 'Not allowed' })
+  }
+  // the branch this request is for (X-Branch-Id), checked against the branches this person may use
+  const bm = req.path.match(/^\/api\/(\d+)(\/|$)/)
+  if (bm) {
+    const err = await applyBranchContext(req, Number(bm[1]))
+    if (err) return res.status(403).json({ error: err, code: 'branch' })
   }
   next()
 }

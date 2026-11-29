@@ -6,6 +6,7 @@
 //  - document numbers become unique per company instead of across all companies
 // Nothing is deleted. Steps that must only happen once are recorded in app_migrations.
 import pool from './db.js'
+import { permissionsFor } from './roles.js'
 
 // records that belong to one branch (customers are handled separately: NULL there means shared)
 export const BRANCH_TABLES = ['invoices', 'applications', 'quotations', 'expenses', 'cash_vouchers', 'shifts',
@@ -150,12 +151,173 @@ export async function ensureBranches() {
   })
 }
 
+// ─── Which branches a signed-in person may use ──────────────
+async function hasAllBranches(userId) {
+  const p = await permissionsFor(userId)
+  return !!p && p.permissions.includes('all_branches')
+}
+
+// For the browser after sign-in: the branches to choose from and the company's branch settings
+export async function branchSessionInfo(u) {
+  if (!u || !u.company_id) return { branches: [], all_branches: u?.role === 'superadmin', default_branch_id: null, branch_config: null }
+  await assignUsersWithoutBranch(u.company_id)
+  const all = u.role === 'superadmin' || await hasAllBranches(u.id)
+  let branches
+  if (all) [branches] = await pool.query('SELECT id, name, code, is_main FROM branches WHERE company_id=? AND is_active=1 ORDER BY is_main DESC, name', [u.company_id])
+  else branches = await userBranches(u.id)
+  const [[d]] = await pool.query('SELECT default_branch_id FROM users WHERE id=?', [u.id])
+  const def = branches.find(b => b.id === d?.default_branch_id) ? d.default_branch_id : (branches[0]?.id ?? null)
+  return { branches, all_branches: all, default_branch_id: def, branch_config: await getBranchConfig(u.company_id) }
+}
+
+// Called for every /api/<company>/… request. The browser sends the branch it works in as X-Branch-Id
+// (a branch id, or "all"). Sets req.auth.branchId (null = all branches) and req.auth.branchScope
+// (the branch ids this person may see; null = every branch). Returns an error message, or null.
+export async function applyBranchContext(req, cid) {
+  const a = req.auth
+  a.branchId = null; a.branchScope = null; a.allBranches = true
+  if (!cid) return null
+  const all = a.isSuper || await hasAllBranches(a.userId)
+  if (!all) {
+    a.allBranches = false
+    a.branchScope = (await userBranches(a.userId)).map(b => b.id)
+  }
+  const raw = req.headers['x-branch-id']
+  if (raw == null || raw === '') return null
+  if (raw === 'all') return all ? null : 'You can only work in the branches you are assigned to'
+  const id = Number(raw)
+  if (!Number.isInteger(id)) return 'Unknown branch'
+  const [[b]] = await pool.query('SELECT id FROM branches WHERE id=? AND company_id=? AND is_active=1', [id, cid])
+  if (!b) return 'That branch is no longer available'
+  if (!all && !a.branchScope.includes(id)) return 'You are not assigned to that branch'
+  a.branchId = id
+  return null
+}
+
+// A user's branches (from the Users screen). Empty list → the main branch.
+export async function setUserBranches(userId, cid, ids, defaultId) {
+  if (!cid) return
+  const want = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(Number.isInteger))]
+  let valid = []
+  if (want.length) [valid] = await pool.query('SELECT id FROM branches WHERE company_id=? AND is_active=1 AND id IN (?)', [cid, want])
+  let keep = valid.map(r => r.id)
+  if (!keep.length) keep = [await ensureMainBranch(cid)]
+  await pool.query('DELETE FROM user_branches WHERE user_id=?', [userId])
+  await pool.query('INSERT IGNORE INTO user_branches (user_id, branch_id) VALUES ?', [keep.map(b => [userId, b])])
+  const def = keep.includes(Number(defaultId)) ? Number(defaultId) : keep[0]
+  await pool.query('UPDATE users SET default_branch_id=? WHERE id=?', [def, userId])
+}
+
+// ─── Branch screens ─────────────────────────────────────────
+const BRANCH_FIELDS = ['name', 'name_ar', 'code', 'address', 'phone', 'email', 'emirate', 'trade_license', 'trn', 'legal_name', 'legal_name_ar']
+const MAXLEN = { name: 150, name_ar: 150, code: 10, address: 255, phone: 30, email: 150, emirate: 50, trade_license: 50, trn: 15, legal_name: 150, legal_name_ar: 150 }
+
+function cleanBranch(body) {
+  const out = {}
+  for (const k of BRANCH_FIELDS) {
+    if (body[k] === undefined) continue
+    let v = body[k] == null ? '' : String(body[k]).trim().slice(0, MAXLEN[k])
+    if (k === 'code') v = v.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    out[k] = v || null
+  }
+  return out
+}
+
+async function canManageBranches(req, res) {
+  if (req.auth?.isSuper) return true
+  const p = await permissionsFor(req.auth?.userId)
+  if (p && p.permissions.includes('branches_manage')) return true
+  res.status(403).json({ error: 'Only an Admin can manage branches' })
+  return false
+}
+
+const limitMessage = limit => `Your plan allows ${limit} active branch${limit === 1 ? '' : 'es'}. Contact support to upgrade.`
+
 export function registerBranches(app) {
-  // the company's branches (management screens come in the next step)
   app.get('/api/:cid/branches', async (req, res) => {
     const [rows] = await pool.query(
-      `SELECT b.*, (SELECT COUNT(*) FROM user_branches ub WHERE ub.branch_id=b.id) AS users
+      `SELECT b.*, (SELECT COUNT(*) FROM user_branches ub JOIN users u ON u.id=ub.user_id WHERE ub.branch_id=b.id AND u.is_active=1) AS users
        FROM branches b WHERE b.company_id=? ORDER BY b.is_main DESC, b.is_active DESC, b.name`, [req.params.cid])
     res.json({ branches: rows, usage: await branchUsage(req.params.cid), config: await getBranchConfig(req.params.cid) })
+  })
+
+  app.post('/api/:cid/branches', async (req, res) => {
+    if (!await canManageBranches(req, res)) return
+    const cid = Number(req.params.cid)
+    const b = cleanBranch(req.body || {})
+    if (!b.name) return res.status(400).json({ error: 'Give the branch a name' })
+    if (!b.code || b.code.length < 2) return res.status(400).json({ error: 'Give the branch a short code of 2–10 letters or numbers, e.g. DXB' })
+    if (b.trn && !/^\d{15}$/.test(b.trn)) return res.status(400).json({ error: 'A TRN has 15 digits' })
+    const { active, limit } = await branchUsage(cid)
+    if (limit != null && active >= limit) return res.status(409).json({ error: limitMessage(limit), code: 'limit' })
+    try {
+      const cols = Object.keys(b)
+      const [r] = await pool.query(`INSERT INTO branches (company_id, ${cols.join(',')}, is_main, is_active) VALUES (?, ${cols.map(() => '?').join(',')}, 0, 1)`,
+        [cid, ...cols.map(k => b[k])])
+      const [[row]] = await pool.query('SELECT * FROM branches WHERE id=?', [r.insertId])
+      res.status(201).json(row)
+    } catch (e) {
+      if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: `Another branch already uses the code ${b.code}` })
+      throw e
+    }
+  })
+
+  app.patch('/api/:cid/branches/:id', async (req, res) => {
+    if (!await canManageBranches(req, res)) return
+    const cid = Number(req.params.cid)
+    const [[cur]] = await pool.query('SELECT * FROM branches WHERE id=? AND company_id=?', [req.params.id, cid])
+    if (!cur) return res.status(404).json({ error: 'Branch not found' })
+    const upd = cleanBranch(req.body || {})
+    if ('name' in upd && !upd.name) return res.status(400).json({ error: 'Give the branch a name' })
+    if ('code' in upd && (!upd.code || upd.code.length < 2)) return res.status(400).json({ error: 'Give the branch a short code of 2–10 letters or numbers' })
+    if (upd.trn && !/^\d{15}$/.test(upd.trn)) return res.status(400).json({ error: 'A TRN has 15 digits' })
+    const body = req.body || {}
+    if (body.is_active !== undefined) {
+      const on = body.is_active ? 1 : 0
+      if (!on && cur.is_main) return res.status(400).json({ error: 'The main branch cannot be deactivated. Make another branch the main one first.' })
+      if (on && !cur.is_active) {
+        const { active, limit } = await branchUsage(cid)
+        if (limit != null && active >= limit) return res.status(409).json({ error: limitMessage(limit), code: 'limit' })
+      }
+      upd.is_active = on
+    }
+    const makeMain = body.is_main === true || body.is_main === 1
+    if (makeMain && !(upd.is_active ?? cur.is_active)) return res.status(400).json({ error: 'Only an active branch can be the main branch' })
+    if (!Object.keys(upd).length && !makeMain) return res.status(400).json({ error: 'Nothing to change' })
+    const conn = await pool.getConnection()
+    try {
+      await conn.beginTransaction()
+      if (Object.keys(upd).length)
+        await conn.query(`UPDATE branches SET ${Object.keys(upd).map(k => '`' + k + '`=?').join(',')} WHERE id=?`, [...Object.values(upd), cur.id])
+      if (makeMain && !cur.is_main) {
+        await conn.query('UPDATE branches SET is_main=0 WHERE company_id=?', [cid])
+        await conn.query('UPDATE branches SET is_main=1 WHERE id=?', [cur.id])
+      }
+      if (upd.is_active === 0) {
+        // people who only worked in this branch move to the main branch
+        const [[main]] = await conn.query('SELECT id FROM branches WHERE company_id=? AND is_main=1', [cid])
+        await conn.query('DELETE FROM user_branches WHERE branch_id=?', [cur.id])
+        if (main) {
+          await conn.query(`INSERT IGNORE INTO user_branches (user_id, branch_id)
+            SELECT u.id, ? FROM users u WHERE u.company_id=? AND NOT EXISTS (SELECT 1 FROM user_branches ub WHERE ub.user_id=u.id)`, [main.id, cid])
+          await conn.query('UPDATE users SET default_branch_id=? WHERE company_id=? AND default_branch_id=?', [main.id, cid, cur.id])
+        }
+      }
+      await conn.commit()
+    } catch (e) {
+      await conn.rollback()
+      if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: `Another branch already uses the code ${upd.code}` })
+      throw e
+    } finally { conn.release() }
+    const [[row]] = await pool.query('SELECT * FROM branches WHERE id=?', [cur.id])
+    res.json(row)
+  })
+
+  // shared-or-per-branch switches
+  app.put('/api/:cid/branch-config', async (req, res) => {
+    if (!await canManageBranches(req, res)) return
+    const cfg = parseBranchConfig({ ...(await getBranchConfig(req.params.cid)), ...(req.body || {}) })
+    await pool.query('UPDATE companies SET branch_config=? WHERE id=?', [JSON.stringify(cfg), req.params.cid])
+    res.json(cfg)
   })
 }

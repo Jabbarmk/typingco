@@ -17,7 +17,7 @@
   const PAGE_PERM = {
     pos: ['pos'], quotations: ['quotations'], sales: ['sales_view'], customers: ['customers_view'], services: ['services_edit'], applications: ['applications'],
     documents: ['documents_view'], renewals: ['renewals'], notifications: ['renewals'], accounting: ['accounting'], vat: ['vat'], reports: ['reports'],
-    profit: ['profit'], cashstaff: ['cash_own', 'staff_report'], einvoice: ['einvoice'], settings: ['settings', 'users_manage'],
+    profit: ['profit'], cashstaff: ['cash_own', 'staff_report'], einvoice: ['einvoice'], settings: ['settings', 'users_manage', 'branches_manage'],
   }
 
   window.PERMS = { set: null, role_name: '' }
@@ -54,10 +54,11 @@
     })
     // a group with nothing left in it is hidden too
     document.querySelectorAll('.sidebar .nav-group').forEach(g => g.classList.toggle('perm-hidden', !g.querySelector('.nav-item:not(.perm-hidden)')))
-    // Settings tabs: "Users & Roles" needs users_manage, the rest need settings
+    // Settings tabs: "Users & Roles" needs users_manage, "Branches" branches_manage, the rest need settings
     document.querySelectorAll('#page-settings .tabs .tab-btn').forEach(b => {
-      const isUsers = /s-users/.test(b.getAttribute('onclick') || '')
-      b.classList.toggle('perm-hidden', !can(isUsers ? 'users_manage' : 'settings'))
+      const on = b.getAttribute('onclick') || ''
+      const need = /s-users/.test(on) ? 'users_manage' : /s-branches/.test(on) ? 'branches_manage' : 'settings'
+      b.classList.toggle('perm-hidden', !can(need))
     })
     document.querySelectorAll('.icon-btn[title="Notifications"]').forEach(b => b.classList.toggle('perm-hidden', !canPage('notifications')))
     document.querySelectorAll('.tb-newsale, #sale-bar').forEach(b => b.classList.toggle('perm-hidden', !can('pos')))

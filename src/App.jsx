@@ -11,7 +11,42 @@ function saveSession(user) {
 }
 function clearSession() {
   localStorage.removeItem(SESSION_KEY)
+  clearBranch()
 }
+
+// The branch the person works in: { uid, id } with id = branch id or 'all'. The ERP pages send it with every
+// request (public/phases/session-guard.js) and the server checks it.
+const BRANCH_KEY = 'tg_branch'
+function getBranch() { try { return JSON.parse(localStorage.getItem(BRANCH_KEY)) } catch { return null } }
+function setBranch(uid, id) { localStorage.setItem(BRANCH_KEY, JSON.stringify({ uid, id })) }
+function clearBranch() { localStorage.removeItem(BRANCH_KEY) }
+
+// Is a branch already settled for this user? Sets it when there is nothing to choose. Returns true when the
+// person has to pick one.
+function needsBranchPick(user) {
+  if (!user || user.role === 'superadmin' || !Array.isArray(user.branches)) return false
+  const opts = user.branches
+  const allowAll = !!user.all_branches && opts.length > 1
+  const cur = getBranch()
+  if (cur && cur.uid === user.id && (cur.id === 'all' ? allowAll : opts.some(b => b.id === cur.id))) return false
+  if (opts.length <= 1) { if (opts[0]) setBranch(user.id, opts[0].id); else clearBranch(); return false }
+  return true
+}
+
+// Office photo on the left, card on the light right-hand side; on phones the card sits centred over a softened photo
+const BG_CSS = `
+  .login-bg { justify-content: flex-end; padding: 20px max(20px, 7vw) 20px 20px;
+    background: #E9EEF5 url(/login-bg.jpg) left center / cover no-repeat;
+    background-image: image-set(url(/login-bg.webp) type('image/webp'), url(/login-bg.jpg) type('image/jpeg')); }
+  @media (max-width: 900px) {
+    .login-bg { justify-content: center; padding: 20px; background-position: 22% center; }
+    .login-bg::before { content: ''; position: absolute; inset: 0; background: rgba(238,242,248,.72); backdrop-filter: blur(2px); }
+  }
+  .bp-opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 8px;
+    border-radius: 12px; border: 1.5px solid #E2E8F0; background: #fff; cursor: pointer; font-family: inherit; transition: all .12s; }
+  .bp-opt:hover { border-color: #1D467A; background: #F5F8FC; }
+  .bp-opt.on { border-color: #1D467A; background: #EEF3FA; box-shadow: 0 0 0 3px rgba(29,70,122,.12); }
+`
 
 // ─── Login Page ───────────────────────────────────────────────
 function LoginPage({ onLogin }) {
@@ -58,16 +93,7 @@ function LoginPage({ onLogin }) {
       fontFamily: "'Inter','Poppins', system-ui, sans-serif",
       boxSizing: 'border-box', position: 'relative',
     }}>
-      {/* Photo on the left, sign-in on the light right-hand side; on phones the card sits centred over a softened photo */}
-      <style>{`
-        .login-bg { justify-content: flex-end; padding: 20px max(20px, 7vw) 20px 20px;
-          background: #E9EEF5 url(/login-bg.jpg) left center / cover no-repeat;
-          background-image: image-set(url(/login-bg.webp) type('image/webp'), url(/login-bg.jpg) type('image/jpeg')); }
-        @media (max-width: 900px) {
-          .login-bg { justify-content: center; padding: 20px; background-position: 22% center; }
-          .login-bg::before { content: ''; position: absolute; inset: 0; background: rgba(238,242,248,.72); backdrop-filter: blur(2px); }
-        }
-      `}</style>
+      <style>{BG_CSS}</style>
       <div style={{ width: '100%', maxWidth: 420, position: 'relative' }}>
         {/* Logo + slogan */}
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
@@ -147,10 +173,60 @@ function LoginPage({ onLogin }) {
   )
 }
 
+// ─── Branch picker (after sign-in, when the person works in more than one branch) ──
+function BranchPicker({ user, onPick, onLogout }) {
+  const opts = user.branches || []
+  const cur = getBranch()
+  const start = cur && cur.uid === user.id ? cur.id : (user.default_branch_id ?? opts[0]?.id)
+  const [sel, setSel] = useState(start)
+  const choices = [...(user.all_branches && opts.length > 1 ? [{ id: 'all', name: 'All branches', code: 'ALL', all: true }] : []), ...opts]
+  return (
+    <div className="login-bg" style={{ minHeight: '100dvh', display: 'flex', alignItems: 'center', fontFamily: "'Inter','Poppins', system-ui, sans-serif", boxSizing: 'border-box', position: 'relative' }}>
+      <style>{BG_CSS}</style>
+      <div style={{ width: '100%', maxWidth: 420, position: 'relative' }}>
+        <div style={{ textAlign: 'center', marginBottom: 20 }}>
+          <img src="/typingo-logo.png" alt="Typingo" style={{ width: '70%', maxWidth: 260, height: 'auto', mixBlendMode: 'multiply' }} />
+        </div>
+        <div style={{ background: '#fff', border: '1px solid #E2E8F0', borderRadius: 20, padding: '28px 24px', boxShadow: '0 20px 50px rgba(20,33,61,.08), 0 2px 6px rgba(20,33,61,.04)' }}>
+          <div style={{ color: '#17233C', fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Choose branch</div>
+          <div style={{ color: '#64748B', fontSize: 13, marginBottom: 18 }}>
+            Welcome, {user.name.split(' ')[0]}. Which branch are you working in{user.company_name ? ` at ${user.company_name}` : ''}?
+          </div>
+          <div role="radiogroup" aria-label="Branch" style={{ maxHeight: '46vh', overflowY: 'auto', margin: '0 -4px', padding: '0 4px' }}>
+            {choices.map(b => (
+              <button key={b.id} type="button" role="radio" aria-checked={sel === b.id} className={'bp-opt' + (sel === b.id ? ' on' : '')}
+                onClick={() => setSel(b.id)} onDoubleClick={() => onPick(b.id)}>
+                <span style={{ width: 40, height: 40, borderRadius: 10, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  background: b.all ? '#1D467A' : '#E8EEF7', color: b.all ? '#fff' : '#1D467A', fontSize: 11, fontWeight: 800, letterSpacing: '.03em' }}>{b.code}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: 'block', color: '#17233C', fontSize: 14, fontWeight: 600 }}>{b.name}</span>
+                  <span style={{ display: 'block', color: '#64748B', fontSize: 12 }}>
+                    {b.all ? 'Totals and lists for every branch' : b.is_main ? 'Main branch' : 'Branch'}{b.id === user.default_branch_id ? ' · your usual branch' : ''}
+                  </span>
+                </span>
+                <span aria-hidden style={{ width: 18, height: 18, borderRadius: '50%', border: `2px solid ${sel === b.id ? '#1D467A' : '#CBD5E1'}`,
+                  boxShadow: sel === b.id ? 'inset 0 0 0 3px #fff' : 'none', background: sel === b.id ? '#1D467A' : '#fff', flexShrink: 0 }} />
+              </button>
+            ))}
+          </div>
+          <button type="button" disabled={sel == null} onClick={() => onPick(sel)} style={{
+            width: '100%', marginTop: 10, padding: 12, minHeight: 48, borderRadius: 12, border: 'none',
+            background: 'linear-gradient(135deg, #1D467A, #2A5C9C)', color: '#fff', fontSize: 15, fontWeight: 700,
+            cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 6px 18px rgba(37,99,235,.3)' }}>Continue →</button>
+          <button type="button" onClick={onLogout} style={{ width: '100%', marginTop: 10, background: 'none', border: 'none', color: '#64748B',
+            fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', padding: 8 }}>Sign in as someone else</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ─── Main App ─────────────────────────────────────────────────
 export default function App() {
   const [user, setUser]   = useState(() => getSession())
   const [dbOk, setDbOk]   = useState(null)
+  const [checked, setChecked] = useState(() => !getSession())   // saved session confirmed by the server
+  const [, setPicked] = useState(0)                              // re-render after a branch is chosen
   // For superadmin: which sub-view; for company staff: always 'erp'
   const [phase, setPhase] = useState(() => {
     const s = getSession()
@@ -171,14 +247,17 @@ export default function App() {
       if (r.status === 401 || r.status === 403) { clearSession(); setUser(null); return }
       if (r.ok) {
         const me = await r.json()
-        if (me.id !== user.id || me.role !== user.role || me.company_id !== user.company_id) {
-          saveSession(me); setUser(me); setPhase(me.role === 'superadmin' ? 'superadmin' : 'erp')
-        }
+        saveSession(me); setUser(me)
+        if (me.role !== user.role) setPhase(me.role === 'superadmin' ? 'superadmin' : 'erp')
       }
     }).catch(() => {})                       // server unreachable: the DB banner already says so
+      .finally(() => setChecked(true))
   }, [])
 
   function handleLogin(userData) {
+    saveSession(userData)
+    const b = getBranch(); if (b && b.uid !== userData.id) clearBranch()
+    setChecked(true)
     setUser(userData)
     setPhase(userData.role === 'superadmin' ? 'superadmin' : 'erp')
   }
@@ -191,6 +270,10 @@ export default function App() {
   }
 
   if (!user) return <LoginPage onLogin={handleLogin} />
+  if (!checked) return <div style={{ minHeight: '100dvh', background: '#EEF1F7' }} />
+  if (needsBranchPick(user))
+    return <BranchPicker user={user} onLogout={handleLogout}
+      onPick={id => { setBranch(user.id, id); setPicked(n => n + 1) }} />
 
   const isSuperAdmin = user.role === 'superadmin'
   const companyId    = user.company_id || 1

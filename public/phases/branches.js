@@ -1,0 +1,292 @@
+// Branches in the ERP:
+//  - the branch switcher in the top bar (only when the person can use more than one branch)
+//  - Settings → Branches: add / edit / deactivate branches, choose the main one, and the shared-or-per-branch options
+//  - the Branches field on the Users form
+// Needs: CID, _SESSION, apiFetch, openModal, closeModal, showToast, can (roles.js), TG_BRANCH (session-guard.js)
+;(function () {
+  const $ = id => document.getElementById(id)
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  const errMsg = e => { let m = (e && e.message) || 'Something went wrong'; try { m = JSON.parse(m).error || m } catch (_) {} return m }
+  const EMIRATES = ['Dubai', 'Sharjah', 'Abu Dhabi', 'Ajman', 'Fujairah', 'Ras Al Khaimah', 'Umm Al Quwain']
+
+  let ME = null              // /auth/me: { branches, all_branches, default_branch_id, branch_config }
+  let LIST = []              // the company's branches (Settings)
+  let USAGE = { active: 0, limit: null }
+  let CONFIG = null
+  let editId = null
+
+  // ─── Platform-only buttons ──────────────────────────────────
+  function hideSuperOnly() {
+    if (_SESSION.role === 'superadmin') return
+    document.querySelectorAll('[data-superadmin-only]').forEach(el => { el.style.display = 'none' })
+  }
+
+  // ─── Top-bar switcher ───────────────────────────────────────
+  async function loadMe() {
+    try {
+      ME = await apiFetch('/auth/me')
+      if (_SESSION.role === 'superadmin') {
+        // Super Admin previewing a company: every active branch of it
+        const r = await apiFetch(`/${CID}/branches`)
+        ME.branches = r.branches.filter(b => b.is_active)
+        ME.all_branches = true
+      }
+    } catch (e) { ME = null }
+  }
+
+  function currentBranchId() {
+    const b = window.TG_BRANCH && TG_BRANCH.get()
+    return b ? b.id : null
+  }
+
+  function renderSwitcher() {
+    const old = $('tb-branch'); if (old) old.remove()
+    if (!ME || !Array.isArray(ME.branches)) return
+    const opts = ME.branches
+    const allowAll = ME.all_branches && opts.length > 1
+    if (opts.length < 2) return                           // one branch: nothing to switch
+    const cur = currentBranchId() ?? (allowAll ? 'all' : ME.default_branch_id)
+    const wrap = document.createElement('label')
+    wrap.id = 'tb-branch'
+    wrap.className = 'tb-branch'
+    wrap.title = 'Branch you are working in'
+    wrap.innerHTML = `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/></svg>
+      <select aria-label="Branch">${allowAll ? `<option value="all"${cur === 'all' ? ' selected' : ''}>All branches</option>` : ''}${
+        opts.map(b => `<option value="${b.id}"${String(b.id) === String(cur) ? ' selected' : ''}>${esc(b.name)}</option>`).join('')}</select>`
+    wrap.querySelector('select').onchange = e => {
+      const v = e.target.value
+      TG_BRANCH.set(_SESSION.uid, v === 'all' ? 'all' : Number(v))
+      window.location.reload()
+    }
+    const anchor = document.querySelector('.tb-right .tb-db') || document.querySelector('.tb-right')
+    anchor.parentNode.insertBefore(wrap, anchor)
+  }
+
+  // ─── Settings → Branches ────────────────────────────────────
+  function addSettingsTab() {
+    const strip = document.querySelector('#page-settings .tabs')
+    if (!strip || $('s-branches')) return
+    const usersBtn = [...strip.querySelectorAll('.tab-btn')].find(b => /s-users/.test(b.getAttribute('onclick') || ''))
+    const btn = document.createElement('button')
+    btn.className = 'tab-btn'
+    btn.id = 'tab-btn-branches'
+    btn.textContent = 'Branches'
+    btn.setAttribute('onclick', "switchTab('s-branches',this); Branches.load()")
+    usersBtn ? usersBtn.after(btn) : strip.appendChild(btn)
+    const panel = document.createElement('div')
+    panel.className = 'tab-panel'
+    panel.id = 's-branches'
+    panel.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:10px;flex-wrap:wrap;">
+        <div>
+          <div style="font-size:17px;font-weight:700;">Branches</div>
+          <div style="font-size:12px;color:var(--fg3);margin-top:2px;" id="br-usage">Loading…</div>
+        </div>
+        <button class="btn btn-primary" id="br-add" onclick="Branches.open(null)">+ Add Branch</button>
+      </div>
+      <div class="card" style="margin-bottom:18px;"><div class="tw"><table>
+        <thead><tr><th>Branch</th><th>Code</th><th>Contact</th><th>Staff</th><th>Status</th><th style="text-align:right;">Actions</th></tr></thead>
+        <tbody id="br-tbody"><tr><td colspan="6" style="text-align:center;color:var(--fg3);padding:24px;">Loading…</td></tr></tbody>
+      </table></div></div>
+      <div class="card card-body">
+        <div style="font-weight:700;font-size:15px;margin-bottom:4px;">Shared or separate per branch</div>
+        <div style="font-size:12.5px;color:var(--fg2);margin-bottom:16px;">Choose what your branches share. You can change these later; existing records are kept as they are.</div>
+        <div class="form-grid">
+          <div class="fg"><label>Customers</label>
+            <select id="br-cfg-customers"><option value="shared">Shared: every branch sees every customer</option><option value="branch">Per branch: each branch has its own customers</option></select></div>
+          <div class="fg"><label>Service prices</label>
+            <select id="br-cfg-pricing"><option value="shared">Same price in every branch</option><option value="branch">A branch can have its own prices</option></select></div>
+          <div class="fg"><label>Invoice numbers</label>
+            <select id="br-cfg-numbering"><option value="shared">One number series for the company</option><option value="branch">A separate series for each branch</option></select></div>
+          <div class="fg"><label>Number format</label>
+            <select id="br-cfg-code"><option value="0">INV-0001</option><option value="1">Branch code first: DXB-INV-0001</option></select></div>
+        </div>
+        <div class="ops-note" style="margin-top:14px;">A branch with its own TRN always gets its own invoice number series, as the tax rules require one unbroken series per TRN.</div>
+        <div style="margin-top:16px;"><button class="btn btn-primary" onclick="Branches.saveConfig()">Save options</button></div>
+      </div>`
+    const usersPanel = $('s-users')
+    usersPanel ? usersPanel.after(panel) : document.querySelector('#page-settings').appendChild(panel)
+    if (!$('branch-modal')) document.body.insertAdjacentHTML('beforeend', modalHtml())
+  }
+
+  function modalHtml() {
+    return `<div class="modal-overlay" id="branch-modal" hidden onclick="if(event.target===this)closeModal('branch-modal')">
+      <div class="modal" style="max-width:620px;">
+        <div class="modal-header"><span class="modal-title" id="br-modal-title">Add Branch</span><button class="modal-close" onclick="closeModal('branch-modal')">✕</button></div>
+        <div class="modal-body" style="padding:20px;">
+          <div class="form-grid">
+            <div class="fg"><label>Branch name *</label><input id="br-name" placeholder="e.g. Deira Branch" autocomplete="off"></div>
+            <div class="fg"><label>Code * <small style="color:var(--fg3);font-weight:400;">(2–10 letters, e.g. DXB)</small></label><input id="br-code" maxlength="10" style="text-transform:uppercase;" autocomplete="off"></div>
+            <div class="fg"><label>Name in Arabic</label><input id="br-name-ar" dir="rtl" autocomplete="off"></div>
+            <div class="fg"><label>Emirate</label><select id="br-emirate"><option value="">—</option>${EMIRATES.map(e => `<option>${e}</option>`).join('')}</select></div>
+            <div class="fg"><label>Phone</label><input id="br-phone" placeholder="+971 …"></div>
+            <div class="fg"><label>Email</label><input id="br-email" type="email" placeholder="branch@company.ae"></div>
+            <div class="fg full" style="grid-column:1/-1;"><label>Address</label><input id="br-address" placeholder="Shop, street, area"></div>
+            <div class="fg"><label>Trade licence no.</label><input id="br-license"></div>
+            <div class="fg"><label>TRN <small style="color:var(--fg3);font-weight:400;">(leave empty to use the company's)</small></label><input id="br-trn" inputmode="numeric" maxlength="15" placeholder="15 digits"></div>
+            <div class="fg"><label>Legal name <small style="color:var(--fg3);font-weight:400;">(if different)</small></label><input id="br-legal"></div>
+            <div class="fg"><label>Legal name in Arabic</label><input id="br-legal-ar" dir="rtl"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn" onclick="closeModal('branch-modal')">Cancel</button>
+          <button class="btn btn-primary" id="br-save" onclick="Branches.save()">Save</button>
+        </div>
+      </div>
+    </div>`
+  }
+
+  async function load() {
+    try {
+      const r = await apiFetch(`/${CID}/branches`)
+      LIST = r.branches; USAGE = r.usage; CONFIG = r.config
+    } catch (e) { $('br-tbody').innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--red);padding:24px;">${esc(errMsg(e))}</td></tr>`; return }
+    render()
+  }
+
+  function render() {
+    const full = USAGE.limit != null && USAGE.active >= USAGE.limit
+    $('br-usage').textContent = USAGE.limit == null
+      ? `${USAGE.active} active branch${USAGE.active === 1 ? '' : 'es'} · no limit on your plan`
+      : `${USAGE.active} of ${USAGE.limit} branch${USAGE.limit === 1 ? '' : 'es'} used on your plan` + (full ? ' · contact support to add more' : '')
+    const add = $('br-add'); add.disabled = full; add.title = full ? 'Your plan limit is reached' : ''
+    add.style.opacity = full ? '.45' : ''; add.style.cursor = full ? 'not-allowed' : ''
+    $('br-tbody').innerHTML = LIST.map(b => `<tr>
+      <td><div style="font-weight:600;">${esc(b.name)} ${b.is_main ? '<span class="badge b-blue" style="margin-left:4px;">Main</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--fg3);">${esc([b.emirate, b.trn ? 'TRN ' + b.trn : ''].filter(Boolean).join(' · '))}</div></td>
+      <td><span class="badge b-gray">${esc(b.code)}</span></td>
+      <td style="font-size:12px;color:var(--fg2);">${esc(b.phone || '')}${b.phone && b.address ? '<br>' : ''}${esc(b.address || '')}${!b.phone && !b.address ? '—' : ''}</td>
+      <td>${b.users}</td>
+      <td>${b.is_active ? '<span class="badge b-green">Active</span>' : '<span class="badge b-gray">Inactive</span>'}</td>
+      <td style="text-align:right;white-space:nowrap;">
+        <button class="btn btn-sm" onclick="Branches.open(${b.id})">Edit</button>
+        ${!b.is_main && b.is_active ? `<button class="btn btn-sm" onclick="Branches.makeMain(${b.id})">Make main</button>` : ''}
+        ${!b.is_main ? `<button class="btn btn-sm" onclick="Branches.toggle(${b.id}, ${b.is_active ? 0 : 1})">${b.is_active ? 'Deactivate' : 'Activate'}</button>` : ''}
+      </td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--fg3);padding:24px;">No branches</td></tr>'
+    if (CONFIG) {
+      $('br-cfg-customers').value = CONFIG.customers
+      $('br-cfg-pricing').value = CONFIG.pricing
+      $('br-cfg-numbering').value = CONFIG.numbering
+      $('br-cfg-code').value = CONFIG.number_with_branch_code ? '1' : '0'
+    }
+  }
+
+  const FIELDS = { name: 'br-name', code: 'br-code', name_ar: 'br-name-ar', emirate: 'br-emirate', phone: 'br-phone', email: 'br-email',
+    address: 'br-address', trade_license: 'br-license', trn: 'br-trn', legal_name: 'br-legal', legal_name_ar: 'br-legal-ar' }
+
+  function open(id) {
+    editId = id
+    const b = id ? LIST.find(x => x.id === id) : null
+    $('br-modal-title').textContent = b ? 'Edit Branch' : 'Add Branch'
+    for (const [k, el] of Object.entries(FIELDS)) $(el).value = b ? (b[k] || '') : ''
+    openModal('branch-modal')
+    setTimeout(() => $('br-name').focus(), 50)
+  }
+
+  async function save() {
+    const body = {}
+    for (const [k, el] of Object.entries(FIELDS)) body[k] = $(el).value.trim()
+    body.code = body.code.toUpperCase()
+    if (!body.name) return showToast('Give the branch a name', 'error')
+    if (!/^[A-Z0-9]{2,10}$/.test(body.code)) return showToast('The code needs 2–10 letters or numbers, e.g. DXB', 'error')
+    if (body.trn && !/^\d{15}$/.test(body.trn)) return showToast('A TRN has 15 digits', 'error')
+    const btn = $('br-save'); btn.disabled = true
+    try {
+      await apiFetch(editId ? `/${CID}/branches/${editId}` : `/${CID}/branches`, { method: editId ? 'PATCH' : 'POST', body: JSON.stringify(body) })
+      closeModal('branch-modal')
+      showToast(editId ? 'Branch updated' : 'Branch added')
+      await load(); refreshAfterChange()
+    } catch (e) { showToast(errMsg(e), 'error') } finally { btn.disabled = false }
+  }
+
+  async function patch(id, body, okMsg) {
+    try { await apiFetch(`/${CID}/branches/${id}`, { method: 'PATCH', body: JSON.stringify(body) }); showToast(okMsg); await load(); refreshAfterChange() }
+    catch (e) { showToast(errMsg(e), 'error') }
+  }
+  const toggle = (id, on) => {
+    const b = LIST.find(x => x.id === id)
+    if (!on && !confirm(`Deactivate ${b ? b.name : 'this branch'}? Its records are kept. Staff who only worked there move to the main branch.`)) return
+    return patch(id, { is_active: !!on }, on ? 'Branch activated' : 'Branch deactivated')
+  }
+  const makeMain = id => patch(id, { is_main: true }, 'Main branch changed')
+
+  async function saveConfig() {
+    const body = { customers: $('br-cfg-customers').value, pricing: $('br-cfg-pricing').value, numbering: $('br-cfg-numbering').value,
+      number_with_branch_code: $('br-cfg-code').value === '1' }
+    try { CONFIG = await apiFetch(`/${CID}/branch-config`, { method: 'PUT', body: JSON.stringify(body) }); showToast('Branch options saved') }
+    catch (e) { showToast(errMsg(e), 'error') }
+  }
+
+  // the switcher and the Users form follow the branch list
+  async function refreshAfterChange() { await loadMe(); renderSwitcher() }
+
+  // ─── Users form: which branches ─────────────────────────────
+  function activeBranches() { return (LIST.length ? LIST : (ME && ME.branches) || []).filter(b => b.is_active !== 0) }
+
+  function addUserField() {
+    if ($('emp-branches-wrap')) return
+    const grid = document.querySelector('#emp-modal .form-grid')
+    if (!grid) return
+    grid.insertAdjacentHTML('beforeend', `<div class="fg" id="emp-branches-wrap" style="grid-column:1/-1;display:none;">
+      <label>Branches <small style="color:var(--fg3);font-weight:400;">(where this person works; roles with "every branch" see all)</small></label>
+      <div id="emp-branches" style="display:flex;flex-wrap:wrap;gap:8px 16px;padding:8px 0;"></div>
+      <label style="margin-top:6px;">Usual branch <small style="color:var(--fg3);font-weight:400;">(chosen first at sign-in)</small></label>
+      <select id="emp-default-branch"></select>
+    </div>`)
+    $('emp-branches').addEventListener('change', fillDefault)
+  }
+
+  function fillDefault() {
+    const sel = $('emp-default-branch'); const cur = sel.value
+    const ticked = [...document.querySelectorAll('#emp-branches input:checked')].map(i => Number(i.value))
+    const list = activeBranches().filter(b => ticked.includes(b.id))
+    sel.innerHTML = list.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('') || '<option value="">Main branch</option>'
+    if (list.some(b => String(b.id) === cur)) sel.value = cur
+  }
+
+  async function fillUserField(emp) {
+    addUserField()
+    if (!LIST.length) { try { const r = await apiFetch(`/${CID}/branches`); LIST = r.branches; USAGE = r.usage; CONFIG = r.config } catch (e) {} }
+    const list = activeBranches()
+    const wrap = $('emp-branches-wrap')
+    wrap.style.display = list.length > 1 ? '' : 'none'               // one branch: nothing to choose
+    if (list.length < 2) return
+    const mine = emp && emp.branch_ids ? String(emp.branch_ids).split(',').map(Number) : [list.find(b => b.is_main)?.id ?? list[0].id]
+    $('emp-branches').innerHTML = list.map(b => `<label style="display:flex;align-items:center;gap:6px;font-weight:500;cursor:pointer;">
+      <input type="checkbox" value="${b.id}" ${mine.includes(b.id) ? 'checked' : ''} style="width:16px;height:16px;"> ${esc(b.name)} <small style="color:var(--fg3);">${esc(b.code)}</small></label>`).join('')
+    fillDefault()
+    if (emp && emp.default_branch_id && mine.includes(emp.default_branch_id)) $('emp-default-branch').value = String(emp.default_branch_id)
+  }
+
+  // extra fields for saveEmployee(); nothing when the company has one branch
+  window.empBranchPayload = () => {
+    const wrap = $('emp-branches-wrap')
+    if (!wrap || wrap.style.display === 'none') return {}
+    const ids = [...document.querySelectorAll('#emp-branches input:checked')].map(i => Number(i.value))
+    if (!ids.length) { showToast('Tick at least one branch', 'error'); throw new Error('no-branch') }
+    return { branch_ids: ids, default_branch_id: Number($('emp-default-branch').value) || ids[0] }
+  }
+
+  // branch names for the user cards
+  window.empBranchLabel = emp => {
+    const list = activeBranches()
+    if (list.length < 2 || !emp.branch_ids) return ''
+    const ids = String(emp.branch_ids).split(',').map(Number)
+    const names = list.filter(b => ids.includes(b.id)).map(b => b.code)
+    return names.length ? `<div style="color:var(--fg3);">Branches</div><div style="font-weight:500;">${esc(names.join(', '))}</div>` : ''
+  }
+
+  // ─── Start ──────────────────────────────────────────────────
+  window.Branches = { load, open, save, toggle, makeMain, saveConfig, fillUserField }
+
+  async function start() {
+    hideSuperOnly()
+    addSettingsTab()
+    if (typeof applyPermissions === 'function') applyPermissions()     // roles.js shows the tab to people with branches_manage
+    await loadMe()
+    renderSwitcher()
+    if (window.EMPLOYEES && EMPLOYEES.length && typeof renderEmpCards === 'function') { try { const r = await apiFetch(`/${CID}/branches`); LIST = r.branches; renderEmpCards() } catch (e) {} }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)
+  else start()
+})()

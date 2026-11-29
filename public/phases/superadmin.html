@@ -603,7 +603,8 @@ function doLogout() {
   <div class="topbar">
     <div class="topbar-left">
       <div class="topbar-title" id="page-title">Dashboard</div>
-      <div style="font-size:12px;color:var(--fg3);">Mon, 9 Nov 2026 · Asia/Dubai</div>
+      <div style="font-size:12px;color:var(--fg3);" id="sa-today">Asia/Dubai</div>
+      <script>document.getElementById('sa-today').textContent = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' · Asia/Dubai'</script>
     </div>
     <div class="topbar-actions">
       <button class="btn btn-primary btn-sm" onclick="showSAPage('create-company')">
@@ -878,6 +879,7 @@ function doLogout() {
                 <th>Company</th>
                 <th>Plan</th>
                 <th>Users</th>
+                <th>Branches</th>
                 <th>Status</th>
                 <th>Renewal</th>
                 <th>MRR</th>
@@ -933,63 +935,8 @@ function doLogout() {
     <!-- PLANS PAGE -->
     <div class="page" id="page-plans">
       <div style="margin-bottom:24px;">
-        <div style="font-size:13px;color:var(--fg2);margin-bottom:16px;">Configure subscription plans available to companies. Changes take effect for new subscriptions.</div>
-        <div class="plan-grid">
-          <div class="plan-card">
-            <div class="plan-name">Starter</div>
-            <div class="plan-price">AED 1,200<span>/month</span></div>
-            <ul class="plan-features">
-              <li>Up to 3 users</li>
-              <li>POS &amp; Sales</li>
-              <li>Customer management</li>
-              <li>Basic reports</li>
-              <li>Email support</li>
-            </ul>
-            <div style="margin-top:16px;display:flex;gap:8px;">
-              <button class="btn btn-secondary btn-sm">Edit Plan</button>
-              <span class="badge badge-green" style="align-self:center;">9 companies</span>
-            </div>
-          </div>
-          <div class="plan-card featured">
-            <div class="plan-badge-top">MOST POPULAR</div>
-            <div class="plan-name">Professional</div>
-            <div class="plan-price">AED 2,500<span>/month</span></div>
-            <ul class="plan-features">
-              <li>Up to 10 users</li>
-              <li>Full accounting suite</li>
-              <li>Application tracking</li>
-              <li>Document management</li>
-              <li>WhatsApp notifications</li>
-              <li>UAE VAT reports</li>
-              <li>Priority support</li>
-            </ul>
-            <div style="margin-top:16px;display:flex;gap:8px;">
-              <button class="btn btn-secondary btn-sm">Edit Plan</button>
-              <span class="badge badge-blue" style="align-self:center;">15 companies</span>
-            </div>
-          </div>
-          <div class="plan-card">
-            <div class="plan-name">Enterprise</div>
-            <div class="plan-price">AED 4,500<span>/month</span></div>
-            <ul class="plan-features">
-              <li>Unlimited users</li>
-              <li>All Pro features</li>
-              <li>UAE e-invoicing module</li>
-              <li>Multi-branch support</li>
-              <li>Custom integrations</li>
-              <li>Dedicated account manager</li>
-              <li>SLA 99.9%</li>
-            </ul>
-            <div style="margin-top:16px;display:flex;gap:8px;">
-              <button class="btn btn-secondary btn-sm">Edit Plan</button>
-              <span class="badge badge-purple" style="align-self:center;">18 companies</span>
-            </div>
-          </div>
-          <div class="plan-card" style="border-style:dashed;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:200px;cursor:pointer;" onclick="showSAPage('create-company')">
-            <div style="font-size:28px;color:var(--fg3);margin-bottom:8px;">+</div>
-            <div style="color:var(--fg2);font-weight:600;">Create Custom Plan</div>
-          </div>
-        </div>
+        <div style="font-size:13px;color:var(--fg2);margin-bottom:16px;">Plans offered to clients: prices, how many users and how many branches each allows. Changing a plan applies to every client on it.</div>
+        <div class="plan-grid" id="sa-plan-grid"><div style="color:var(--fg3);">Loading…</div></div>
       </div>
     </div>
 
@@ -1641,7 +1588,11 @@ function normalizeCompany(c, idx) {
     plan: c.plan_name || 'Starter',
     plan_id: c.plan_id,
     users: c.user_count || 0,
-    maxUsers: (c.plan_name||'').toLowerCase().includes('enterprise') ? 999 : (c.plan_name||'').toLowerCase().includes('professional') ? 10 : 3,
+    maxUsers: c.plan_max_users != null ? c.plan_max_users : 3,
+    branches: c.branch_count || 0,
+    ownMaxBranches: c.max_branches,                    // this client's own limit (null = the plan's)
+    planMaxBranches: c.plan_max_branches,              // null = unlimited
+    maxBranches: c.max_branches != null ? c.max_branches : c.plan_max_branches,
     status: st,
     renewal,
     mrr: parseFloat(c.price_monthly || 0),
@@ -1674,6 +1625,7 @@ function renderCompanies(list) {
         <span style="color:var(--fg3);font-size:11px;"> / ${c.maxUsers===999?'∞':c.maxUsers}</span>
         <div class="progress-bar sub-usage"><div class="progress-fill" style="width:${Math.min(100,c.maxUsers===999?40:c.users/c.maxUsers*100)}%;background:${c.users/c.maxUsers>0.9&&c.maxUsers!==999?'var(--red)':'var(--accent)'};"></div></div>
       </td>
+      <td><span style="font-weight:600;">${c.branches}</span><span style="color:var(--fg3);font-size:11px;"> / ${c.maxBranches==null?'∞':c.maxBranches}</span></td>
       <td><span class="badge ${statusBadge[c.status]||'badge-teal'}"><span class="status-dot ${c.status.toLowerCase()}"></span>${c.status}</span></td>
       <td style="font-size:12px;color:${c.renewal==='Overdue'?'var(--red)':'var(--fg2)'};">${c.renewal}</td>
       <td style="font-weight:600;font-variant-numeric:tabular-nums;">${c.mrr>0?'AED '+c.mrr.toLocaleString():'—'}</td>
@@ -1920,6 +1872,7 @@ function manageCompany(id) {
     document.getElementById('mgmt-renewal').value = '';
   }
   showSAPage('manage-company');
+  if (window.SABranches) SABranches.loadFor(c.id, c.ownMaxBranches, c.planMaxBranches);
 }
 
 async function saveManageCompany() {
@@ -1944,6 +1897,7 @@ async function saveManageCompany() {
     plan_id:   planObj ? planObj.id : c.plan_id,
     trial_ends_at: renewal || null,
   };
+  if (window.mgmtMaxBranches && mgmtMaxBranches() !== undefined) payload.max_branches = mgmtMaxBranches();
   try {
     await apiFetch(`/companies/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
     // Update local object
@@ -1957,6 +1911,8 @@ async function saveManageCompany() {
       renewal: renewal ? new Date(renewal).toLocaleDateString('en-AE',{day:'2-digit',month:'short',year:'numeric'}) : '—',
       renewal_date: renewal,
     });
+    if (planObj) { c.planMaxBranches = planObj.max_branches; c.maxUsers = planObj.max_users; }
+    if ('max_branches' in payload) { c.ownMaxBranches = payload.max_branches; c.maxBranches = payload.max_branches != null ? payload.max_branches : (planObj ? planObj.max_branches : c.planMaxBranches); }
     if (planObj) c.plan_id = planObj.id;
     renderCompanies(companies);
     renderSubscriptions(companies);
@@ -2349,3 +2305,4 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') document.querySelectorAll('.modal-overlay').forEach(m => m.hidden = true);
 });
 </script>
+<script src="/phases/sa-branches.js?v=1"></script>

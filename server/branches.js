@@ -261,6 +261,25 @@ export function sendBranchError(res, e) {
   throw e
 }
 
+// ─── Who the seller is on a printed document ────────────────
+// The company's details, with the branch's own name / address / phone / TRN in their place when the company has
+// several branches, or when the branch has its own TRN. A company with one branch prints exactly as before.
+export async function sellerIdentity(db, cid, branchId) {
+  const [[co]] = await db.query('SELECT name, name_ar, address, emirate, phone, email, trn FROM companies WHERE id=?', [cid])
+  const base = co ? { ...co, branch_name: null } : {}
+  if (!branchId || !co) return base
+  const [[b]] = await db.query(
+    `SELECT b.*, (SELECT COUNT(*) FROM branches x WHERE x.company_id=b.company_id AND x.is_active=1) AS active_count
+     FROM branches b WHERE b.id=? AND b.company_id=?`, [branchId, cid])
+  if (!b || (b.active_count < 2 && !b.trn)) return base
+  return {
+    name: b.legal_name || co.name, name_ar: b.legal_name_ar || co.name_ar,
+    address: b.address || co.address, emirate: b.emirate || co.emirate,
+    phone: b.phone || co.phone, email: b.email || co.email, trn: b.trn || co.trn,
+    branch_name: b.active_count > 1 ? b.name : null,
+  }
+}
+
 // ─── Document numbers ───────────────────────────────────────
 // One series for the company (INV-0001), or one per branch with the branch code in front (DXB-INV-0001)
 // when the company numbers per branch, or when the branch has its own TRN (one unbroken series per TRN).

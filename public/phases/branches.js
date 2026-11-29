@@ -330,8 +330,54 @@
     try { sel.showPicker && sel.showPicker() } catch (e) {}
   }
 
+  // ─── Printing: whose name, address and TRN go on a document ─
+  // A company with one branch prints its own details exactly as before. With several branches (or a branch with its
+  // own TRN) the document carries the branch's own details where it has them, and the branch name.
+  window.branchIdentity = branchId => {
+    const co = (typeof COMPANY !== 'undefined' && COMPANY) || {}
+    const b = LIST.find(x => x.id === Number(branchId))
+    const active = LIST.filter(x => x.is_active).length
+    if (!b || (active < 2 && !b.trn)) return co
+    const addr = [b.address, b.emirate].filter(Boolean).join(', ')
+    return { ...co,
+      name: b.legal_name || co.name, name_ar: b.legal_name_ar || co.name_ar, trn: b.trn || co.trn,
+      phone: b.phone || co.phone, email: b.email || co.email,
+      address: [active > 1 ? b.name : '', addr || co.address].filter(Boolean).join(' — '),
+      branch_name: active > 1 ? b.name : '' }
+  }
+  // "Deira" when one branch is being viewed in a company with several; '' otherwise
+  window.branchViewLabel = () => {
+    if (!ME || !Array.isArray(ME.branches) || ME.branches.length < 2) return ''
+    const cur = currentBranchId()
+    if (cur === 'all' || cur == null) return 'All branches'
+    const b = ME.branches.find(x => x.id === Number(cur))
+    return b ? b.name : ''
+  }
+
+  // VAT page: one block per TRN, when a branch files under its own TRN
+  async function vatByTrn() {
+    const page = $('page-vat'); if (!page) return
+    let box = $('vat-trn-card')
+    let r
+    try { r = await apiFetch(`/${CID}/vat/by-trn`) } catch (e) { return }
+    if (!r.groups || r.groups.length < 2) { if (box) box.remove(); return }
+    if (!box) {
+      const anchor = page.querySelector('.stat-grid')
+      ;(anchor || page.firstChild).insertAdjacentHTML('afterend', '<div class="card" id="vat-trn-card" style="margin-bottom:20px;"></div>')
+      box = $('vat-trn-card')
+    }
+    const aed = n => 'AED ' + Number(n || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    box.innerHTML = `<div class="card-header"><span class="card-title">VAT by TRN — ${esc(r.from)} to ${esc(r.to)}</span></div>
+      <div style="padding:0 16px 6px;font-size:12px;color:var(--fg3);">A branch with its own TRN files its own VAT return.</div>
+      <div class="tw"><table><thead><tr><th>Registered as</th><th>TRN</th><th>Branches</th><th>Invoices</th><th>Output VAT</th><th>Input VAT</th><th>Net VAT due</th></tr></thead><tbody>
+      ${r.groups.map(g => `<tr><td style="font-weight:600;">${esc(g.name)}</td><td style="font-family:'DM Mono',monospace;font-size:12px;">${esc(g.trn || '—')}</td>
+        <td>${esc(g.branches.join(', '))}</td><td>${g.invoices}</td><td>${aed(g.output_vat)}</td><td>${aed(g.input_vat)}</td>
+        <td style="font-weight:700;">${aed(g.net_vat)}</td></tr>`).join('')}
+      </tbody></table></div>`
+  }
+
   // ─── Start ──────────────────────────────────────────────────
-  window.Branches = { load, open, save, toggle, makeMain, saveConfig, fillUserField, fillServicePrices, saveServicePrices, focusSwitcher }
+  window.Branches = { load, open, save, toggle, makeMain, saveConfig, fillUserField, fillServicePrices, saveServicePrices, focusSwitcher, vatByTrn }
 
   async function start() {
     hideSuperOnly()
@@ -340,6 +386,11 @@
     await loadMe()
     renderSwitcher()
     posNotice()
+    // the assistant's header says which branch its answers are for
+    const cbSub = document.querySelector('#cb-panel .cb-head small'), bv = window.branchViewLabel()
+    if (cbSub && bv) cbSub.textContent = `Answering for ${bv} · sales, customers, renewals… or how to do anything`
+    // the branch list is needed for printing (branch address / TRN on invoices)
+    try { const r = await apiFetch(`/${CID}/branches`); LIST = r.branches; USAGE = r.usage; CONFIG = r.config } catch (e) {}
     if (window.EMPLOYEES && EMPLOYEES.length && typeof renderEmpCards === 'function') { try { const r = await apiFetch(`/${CID}/branches`); LIST = r.branches; renderEmpCards() } catch (e) {} }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start)

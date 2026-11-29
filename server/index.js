@@ -11,7 +11,7 @@ import { syncIdDocument, syncCustomerFromDoc, cleanDate, cleanNumber } from './i
 import { registerRoles, resolveRole, lastAdminGuard } from './roles.js'
 import { authMiddleware, issueToken, setSessionCookie, clearSessionCookie, profileOf, loadSessionUser, hasPerm } from './auth.js'
 import { ensureBranches, registerBranches, assignUsersWithoutBranch, branchSessionInfo, setUserBranches,
-  bsql, cbsql, writeBranchId, sendBranchError, nextDocNumber } from './branches.js'
+  bsql, cbsql, writeBranchId, sendBranchError, nextDocNumber, sellerIdentity } from './branches.js'
 import { registerAccounting, ensureAccountingSchema, syncInvoiceJournal, syncExpenseJournal, removeExpenseJournal } from './accounting.js'
 
 dotenv.config()
@@ -1129,6 +1129,37 @@ app.get('/api/:cid/accounting/summary', async (req, res) => {
   })
 })
 
+// VAT by TRN: a branch with its own TRN files its own return; the others file under the company's TRN.
+app.get('/api/:cid/vat/by-trn', async (req, res) => {
+  const cid = req.params.cid
+  const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))
+  const now = new Date()
+  const from = isDate(req.query.from) ? req.query.from : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+  const to = isDate(req.query.to) ? req.query.to : now.toISOString().slice(0, 10)
+  const [[co]] = await pool.query('SELECT name, trn FROM companies WHERE id=?', [cid])
+  const [branches] = await pool.query(`SELECT id, name, code, trn, legal_name FROM branches WHERE company_id=?${bsql(req, 'id')}`, [cid])
+  const [sales] = await pool.query(
+    `SELECT branch_id, COUNT(*) AS n, COALESCE(SUM(subtotal),0) AS net, COALESCE(SUM(vat_amount),0) AS vat FROM invoices
+     WHERE company_id=?${bsql(req, 'branch_id')} AND status='posted' AND issue_date BETWEEN ? AND ? GROUP BY branch_id`, [cid, from, to])
+  const [buys] = await pool.query(
+    `SELECT branch_id, COALESCE(SUM(amount),0) AS net, COALESCE(SUM(vat_input),0) AS vat FROM expenses
+     WHERE company_id=?${bsql(req, 'branch_id')} AND expense_date BETWEEN ? AND ? GROUP BY branch_id`, [cid, from, to])
+  const groups = new Map()
+  const groupOf = b => {
+    const key = b && b.trn ? b.trn : (co.trn || 'company')
+    if (!groups.has(key)) groups.set(key, { trn: b && b.trn ? b.trn : (co.trn || null), name: b && b.trn ? (b.legal_name || `${co.name} – ${b.name}`) : co.name,
+      own_trn: !!(b && b.trn), branches: [], invoices: 0, sales_net: 0, output_vat: 0, purchases_net: 0, input_vat: 0 })
+    return groups.get(key)
+  }
+  const byId = new Map(branches.map(b => [b.id, b]))
+  for (const b of branches) groupOf(b).branches.push(b.code)
+  for (const s of sales) { const g = groupOf(byId.get(s.branch_id)); g.invoices += s.n; g.sales_net += +s.net; g.output_vat += +s.vat }
+  for (const e of buys) { const g = groupOf(byId.get(e.branch_id)); g.purchases_net += +e.net; g.input_vat += +e.vat }
+  const r2 = n => Math.round(n * 100) / 100
+  res.json({ from, to, groups: [...groups.values()].map(g => ({ ...g, sales_net: r2(g.sales_net), output_vat: r2(g.output_vat),
+    purchases_net: r2(g.purchases_net), input_vat: r2(g.input_vat), net_vat: r2(g.output_vat - g.input_vat) })) })
+})
+
 // ─── LEADS ─────────────────────────────────────────────────
 app.get('/api/:cid/leads', async (req, res) => {
   const [rows] = await pool.query(
@@ -1279,8 +1310,8 @@ app.delete('/api/:cid/quotations/:id', async (req, res) => {
 // ─── VAT / E-INVOICE ───────────────────────────────────────
 app.get('/api/:cid/einvoice/queue', async (req, res) => {
   const [rows] = await pool.query(`
-    SELECT q.*, i.invoice_number, i.total, i.customer_name
-    FROM einvoice_queue q JOIN invoices i ON q.invoice_id=i.id
+    SELECT q.*, i.invoice_number, i.total, i.customer_name, b.code AS branch_code, b.trn AS branch_trn
+    FROM einvoice_queue q JOIN invoices i ON q.invoice_id=i.id LEFT JOIN branches b ON b.id=i.branch_id
     WHERE q.company_id=?${bsql(req, 'i.branch_id')} ORDER BY q.created_at DESC`, [req.params.cid])
   res.json(rows)
 })

@@ -3419,7 +3419,7 @@ async function postInvoice() {
 
   const invNum = saved.invoice_number
   const html = buildInvoiceDoc({
-    number: invNum, date: new Date(), customer: custName, customer_trn: _cu ? (_cu.trn || '') : '', phone: _cu ? (_cu.phone || '') : '',
+    number: invNum, branch_id: saved.branch_id, date: new Date(), customer: custName, customer_trn: _cu ? (_cu.trn || '') : '', phone: _cu ? (_cu.phone || '') : '',
     method: methodKey, status: 'posted',
     subtotal: afterDisc, discount: t.discAmt, vat, total, lines: docLines,
   });
@@ -4020,6 +4020,7 @@ document.addEventListener('keydown', e => {
 // ─── VAT PAGE ────────────────────────────────────────────────
 function setEl(id, v) { const el = document.getElementById(id); if (el) el.textContent = v }
 async function loadVAT() {
+  if (window.Branches) Branches.vatByTrn()
   try {
     const [invoices, summary] = await Promise.all([
       apiFetch(`/${CID}/invoices?limit=200`),
@@ -4645,8 +4646,8 @@ function printQuotation() {
   document.getElementById('qt-print-area').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:32px;">
       <div>
-        <div style="font-size:26px;font-weight:800;color:#1d4ed8;letter-spacing:-.02em;">${_SESSION.coname||'TypinGo'}</div>
-        <div style="font-size:12px;color:#6b7280;margin-top:2px;">Typing &amp; Document Services</div>
+        <div style="font-size:26px;font-weight:800;color:#1d4ed8;letter-spacing:-.02em;">${(window.branchIdentity && branchIdentity(q.branch_id).name) || _SESSION.coname || 'TypinGo'}</div>
+        <div style="font-size:12px;color:#6b7280;margin-top:2px;">${(window.branchIdentity && branchIdentity(q.branch_id).branch_name) ? branchIdentity(q.branch_id).address : 'Typing &amp; Document Services'}</div>
       </div>
       <div style="text-align:right;">
         <div style="font-size:22px;font-weight:800;color:#111;letter-spacing:-.01em;">QUOTATION</div>
@@ -5043,7 +5044,8 @@ async function runReport(type) {
 function printReport() {
   const esc    = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
   const title  = document.getElementById('rpt-output-title').textContent
-  const period = document.getElementById('rpt-output-sub').textContent
+  const _bv    = window.branchViewLabel ? branchViewLabel() : ''
+  const period = document.getElementById('rpt-output-sub').textContent + (_bv ? ' · ' + _bv : '')
   const body   = document.getElementById('rpt-output-body').innerHTML
   const accent = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim() || '#1d467a'
   const now    = new Date().toLocaleString('en-GB', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' })
@@ -5618,7 +5620,7 @@ const INV_CSS = `
 function invFromApi(inv) {
   const cu = inv.customer_id ? (CUSTOMERS || []).find(c => c.id === inv.customer_id) : null
   return {
-    number: inv.invoice_number, date: inv.issue_date, customer: inv.customer_name || inv.customer_full_name || 'Walk-in Customer',
+    number: inv.invoice_number, branch_id: inv.branch_id, date: inv.issue_date, customer: inv.customer_name || inv.customer_full_name || 'Walk-in Customer',
     customer_trn: inv.customer_trn || (cu && cu.trn) || '', phone: cu ? (cu.phone || '') : '',
     method: inv.payment_method || 'cash', status: inv.status || 'posted',
     subtotal: +inv.subtotal || 0, discount: +inv.discount_amt || 0, vat: +inv.vat_amount || 0, total: +inv.total || 0,
@@ -5627,6 +5629,8 @@ function invFromApi(inv) {
 }
 
 function buildInvoiceDoc(inv, set) {
+  // the seller: the company, or the invoice's branch when the company has several (see branches.js)
+  const CO = window.branchIdentity ? branchIdentity(inv.branch_id) : COMPANY
   set = set || INV_SET
   const cfg = { ...INV_DEFAULTS, ...(set.config || {}) }
   const e = dEsc, aed = n => 'AED ' + (Number(n) || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -5640,21 +5644,21 @@ function buildInvoiceDoc(inv, set) {
   const method = PAY_LABEL[inv.method] || String(inv.method || 'cash').replace(/_/g, ' ')
   const gross = (+inv.subtotal || 0) + (+inv.discount || 0)
   const balance = paid ? 0 : (inv.status === 'void' ? 0 : +inv.total || 0)
-  const footLine = cfg.footer_line || [COMPANY.phone && 'Tel: ' + COMPANY.phone, COMPANY.email && 'E-mail: ' + COMPANY.email, COMPANY.trn && 'TRN: ' + COMPANY.trn].filter(Boolean).join(' | ')
+  const footLine = cfg.footer_line || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'E-mail: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join(' | ')
   const logoImg = logo ? `<img src="${logo}" alt="logo">` : ''
 
   const bxRow = (en, ar, v) => `<div class="bx-row"><div class="lb">${en} / <span class="ar">${ar}</span></div><div class="vl">${v}</div></div>`
   if (set.template === 'bilingual') {
     const row = (en, ar, v) => `<div class="bi-row"><div class="lb">${en} / <span class="ar">${ar}</span></div><div class="vl">${v}</div></div>`
-    const coAr = cfg.company_ar || COMPANY.name_ar
+    const coAr = cfg.company_ar || CO.name_ar
     const rowsTot = [['SUB TOTAL', 'المجموع الفرعي', gross]]
     if (+inv.discount > 0) rowsTot.push(['DISCOUNT', 'الخصم', -inv.discount])
     rowsTot.push(['VAT 5%', 'ضريبة القيمة المضافة', inv.vat])
     return `<style>${INV_CSS}</style>
 <div class="invtpl invtpl-bi">
   <div class="bi-head">
-    <div class="bi-logo">${logoImg || `<div class="bi-logo-ph">${e(COMPANY.name)}</div>`}</div>
-    <div class="bi-head-r">${COMPANY.address ? e(COMPANY.address) + '<br>' : ''}${COMPANY.phone ? '<b>Tel:</b> ' + e(COMPANY.phone) + '<br>' : ''}${COMPANY.trn ? '<b>TRN:</b> ' + e(COMPANY.trn) : ''}</div>
+    <div class="bi-logo">${logoImg || `<div class="bi-logo-ph">${e(CO.name)}</div>`}</div>
+    <div class="bi-head-r">${CO.address ? e(CO.address) + '<br>' : ''}${CO.phone ? '<b>Tel:</b> ' + e(CO.phone) + '<br>' : ''}${CO.trn ? '<b>TRN:</b> ' + e(CO.trn) : ''}</div>
   </div>
   <div class="bi-title">${e(String(cfg.title_en || 'Invoice').toUpperCase())}</div>
   <div class="bx-info">
@@ -5674,7 +5678,7 @@ function buildInvoiceDoc(inv, set) {
     ${showStamp ? `<div class="stamp">${e(stampText)}</div>` : ''}
   </div>
   <div class="bi-sign">
-    <div><b>${e(cfg.signatory || COMPANY.name)}</b><br>Authorized Signatory - <span class="ar">المفوض بالتوقيع</span></div>
+    <div><b>${e(cfg.signatory || CO.name)}</b><br>Authorized Signatory - <span class="ar">المفوض بالتوقيع</span></div>
     <div class="note"><b>Note - <span class="ar">ملاحظات</span></b>${cfg.note_ar ? `<br><span class="ar">${e(cfg.note_ar)}</span>` : ''}${cfg.note_en ? '<br>' + e(cfg.note_en) : ''}</div>
   </div>
   <div class="bi-foot">${cfg.footer_promo ? `<div class="promo">${e(cfg.footer_promo)}</div>` : ''}${footLine ? `<div>${e(footLine)}</div>` : ''}</div>
@@ -5689,14 +5693,14 @@ function buildInvoiceDoc(inv, set) {
   return `<style>${INV_CSS}</style>
 <div class="invtpl invtpl-classic">
   <div class="c-head">
-    <div>${logo ? `<img src="${logo}" alt="logo" style="max-height:52px;max-width:170px;object-fit:contain;margin-bottom:4px;display:block;">` : `<div class="c-co">★ ${e(COMPANY.name)}</div>`}
-      <div class="c-sub">${e(COMPANY.sub || '')}</div>
-      <div style="font-size:11px;color:#888;margin-top:4px;">${e(COMPANY.address)}${COMPANY.trn ? ' · TRN: ' + e(COMPANY.trn) : ''}</div></div>
+    <div>${logo ? `<img src="${logo}" alt="logo" style="max-height:52px;max-width:170px;object-fit:contain;margin-bottom:4px;display:block;">` : `<div class="c-co">★ ${e(CO.name)}</div>`}
+      <div class="c-sub">${e(CO.sub || '')}</div>
+      <div style="font-size:11px;color:#888;margin-top:4px;">${e(CO.address)}${CO.trn ? ' · TRN: ' + e(CO.trn) : ''}</div></div>
     <div class="c-meta"><div class="t">${e(cfg.title_en)}</div><div class="n" data-invnum>${e(inv.number)}</div><div class="d">Date: ${e(dateStr)}</div><div class="d">Payment: ${e(method)}</div></div>
   </div>
   ${set.template === 'boxed' ? boxedInfo : `<div class="c-parties">
     <div><div class="c-lbl">Billed To</div><div class="c-nm">${e(inv.customer)}</div>${inv.customer_trn ? `<div style="font-size:11px;">TRN: ${e(inv.customer_trn)}</div>` : ''}${inv.phone ? `<div style="font-size:11px;">${e(inv.phone)}</div>` : ''}</div>
-    <div><div class="c-lbl">Service Centre</div><div class="c-nm">${e(COMPANY.name)}</div>${COMPANY.trn ? `<div style="font-size:11px;color:#555;">TRN: ${e(COMPANY.trn)}</div>` : ''}</div>
+    <div><div class="c-lbl">Service Centre</div><div class="c-nm">${e(CO.name)}</div>${CO.trn ? `<div style="font-size:11px;color:#555;">TRN: ${e(CO.trn)}</div>` : ''}</div>
   </div>`}
   <div class="ovx"><table class="c-items">
     <thead><tr><th>Description</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Unit Price</th><th style="text-align:right;">Net</th><th style="text-align:center;">VAT</th><th style="text-align:right;">Gross</th></tr></thead>
@@ -5711,7 +5715,7 @@ function buildInvoiceDoc(inv, set) {
     </div>
     ${showStamp ? `<div class="stamp">${e(stampText)}</div>` : ''}
   </div>
-  <div class="c-foot">${e(cfg.footer_line || ('Thank you for visiting ' + COMPANY.name + ' · This is a computer-generated tax invoice' + (COMPANY.trn ? ' · VAT Reg: ' + COMPANY.trn : '')))}</div>
+  <div class="c-foot">${e(cfg.footer_line || ('Thank you for visiting ' + CO.name + ' · This is a computer-generated tax invoice' + (CO.trn ? ' · VAT Reg: ' + CO.trn : '')))}</div>
 </div>`
 }
 
@@ -7728,9 +7732,9 @@ pingDb(); setInterval(pingDb, 60000);
 try { renderCart(); } catch (e) { console.error(e); }
 </script>
 <script src="ops.js?v=2"></script>
-<script src="branches.js?v=2"></script>
+<script src="branches.js?v=4"></script>
 <script src="idscan.js?v=1"></script>
 <script src="idscan-ui.js?v=1"></script>
 <script src="chat-data.js?v=2"></script>
 <script src="chat-nlp.js?v=2"></script>
-<script src="chatbot.js?v=2"></script>
+<script src="chatbot.js?v=3"></script>

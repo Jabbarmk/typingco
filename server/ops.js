@@ -60,10 +60,14 @@ async function sendWhatsAppTemplate(phone, vars) {
 const RENEWAL_SQL = `
   SELECT d.id, d.name, d.file_path AS file_name, DATE_FORMAT(d.expires_at,'%Y-%m-%d') AS expires_at,
          d.customer_id, c.name AS customer_name, c.phone, d.last_reminded_at, d.reminder_count,
-         DATEDIFF(d.expires_at, CURDATE()) AS days_left, co.name AS company_name
+         DATEDIFF(d.expires_at, CURDATE()) AS days_left,
+         CASE WHEN b.name IS NOT NULL AND (SELECT COUNT(*) FROM branches x WHERE x.company_id=d.company_id AND x.is_active=1) > 1
+              THEN CONCAT(co.name, ' – ', b.name) ELSE co.name END AS company_name,
+         b.phone AS branch_phone
   FROM documents d
   LEFT JOIN customers c  ON c.id = d.customer_id
-  LEFT JOIN companies co ON co.id = d.company_id`
+  LEFT JOIN companies co ON co.id = d.company_id
+  LEFT JOIN branches b   ON b.id = d.branch_id`
 
 // Send every reminder that is due and has not been sent yet. Safe to run repeatedly.
 export async function runAutoReminders(cid = null) {

@@ -74,7 +74,7 @@
   H.thanks = async () => ({ html: md(['You’re welcome! 😊', 'Happy to help!', 'Anytime!'][Math.floor(Math.random() * 3)] + ' Anything else?') })
   H.bye = async () => ({ html: md('Goodbye! I’m here whenever you need me. 👋') })
   H.compliment = async () => ({ html: md('Thank you! 😊 Ask me anything about your sales, customers, renewals or how to use the system.') })
-  H.who_are_you = async () => ({ html: md(`I’m the **${esc(COMPANY.name || 'Typingo')} assistant**. I answer questions from your live data (sales, profit, who owes you, expiring documents…), explain how to do things, and open the right screen for you.`), chips: ['What can you do?', 'Give me a summary'] })
+  H.who_are_you = async () => ({ html: md(`I’m the **${esc(COMPANY.name || 'Typingo')} assistant**. I answer questions from your live data (sales, profit, who owes you, expiring documents…), explain how to do things, and open the right screen for you.${window.branchViewLabel && branchViewLabel() ? ` Right now I’m answering for **${esc(branchViewLabel())}**; switch branch in the top bar.` : ''}`), chips: ['What can you do?', 'Give me a summary'] })
   H.help = async () => ({
     html: md('Here is what I can do. Just ask in your own words:') + `<ul class="cb-ul">
       <li><b>Money</b> — sales, profit, expenses, VAT, government fees, who owes you</li>
@@ -509,7 +509,8 @@
     setChips(r.chips && r.chips.length ? r.chips : [])
   }
   function welcome() {
-    addBot({ html: md(`Hi ${esc(_SESSION.name.split(' ')[0])}! 👋 I’m your assistant. Ask me about **sales, customers, renewals, prices**, or **how to do** something — or tell me where to go.`), chips: D.SUGGESTIONS })
+    const _bv = window.branchViewLabel ? branchViewLabel() : ''
+    addBot({ html: md(`Hi ${esc(_SESSION.name.split(' ')[0])}! 👋 I’m your assistant. Ask me about **sales, customers, renewals, prices**, or **how to do** something — or tell me where to go.${_bv ? ` Figures are for **${esc(_bv)}**.` : ''}`), chips: D.SUGGESTIONS })
   }
   async function chipClick(c) {
     if (!c) return

@@ -2,7 +2,7 @@
 import PDFDocument from 'pdfkit'
 import nodemailer from 'nodemailer'
 import pool from './db.js'
-import { bsql } from './branches.js'
+import { bsql, sellerIdentity } from './branches.js'
 
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0 }
 const money = n => num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -35,7 +35,8 @@ async function loadQuote(cid, id, scope = '') {
   const [[q]] = await pool.query(`SELECT * FROM quotations WHERE id=? AND company_id=?${scope}`, [id, cid])
   if (!q) return null
   const [lines] = await pool.query('SELECT * FROM quotation_lines WHERE quotation_id=? ORDER BY id', [q.id])
-  const [[co]] = await pool.query('SELECT name, address, phone, email, trn FROM companies WHERE id=?', [cid])
+  const seller = await sellerIdentity(pool, cid, q.branch_id)
+  const co = seller.name ? { ...seller, address: [seller.branch_name, seller.address].filter(Boolean).join(' - ') } : null
   const [[ins]] = await pool.query('SELECT logo FROM invoice_settings WHERE company_id=?', [cid]).catch(() => [[null]])
   return { q: { ...q, issue_date: dateOnly(q.issue_date), valid_until: dateOnly(q.valid_until), lines }, co: co || {}, logo: ins && ins.logo || '' }
 }

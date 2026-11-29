@@ -36,7 +36,12 @@ def main():
     header = [str(h or "").strip() for h in next(rows)]
     col = {name: i for i, name in enumerate(header)}
 
-    leads, seen, skipped = [], set(), 0
+    # Contacts added by hand (e.g. your own test number) survive a re-import
+    try:
+        manual = [l for l in json.loads(OUT.read_text(encoding="utf-8")) if l.get("manual")]
+    except (FileNotFoundError, ValueError):
+        manual = []
+    leads, seen, skipped = list(manual), {l["phone"] for l in manual}, 0
     for r in rows:
         if not r or not r[col["Typing Center"]]:
             continue

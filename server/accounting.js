@@ -1,6 +1,7 @@
 // Accounting engine: auto-posting of sales/expenses/vouchers to the journal,
 // general ledger, trial balance, P&L, balance sheet, cash/bank/petty cash, dashboard data.
 import pool from './db.js'
+import { bsql, writeBranchId, sendBranchError } from './branches.js'
 
 // ─── Standard chart of accounts (seeded per company, idempotent) ───────────
 export const STD_ACCOUNTS = [
@@ -125,15 +126,15 @@ async function acctMap(cid, db = pool) {
   return { byCode, byId }
 }
 
-async function postJournal(db, cid, { date, description, reference, source_type, source_id, lines }) {
+async function postJournal(db, cid, { date, description, reference, source_type, source_id, lines, branch_id }) {
   const clean = lines.filter(l => num(l.debit) > 0 || num(l.credit) > 0)
   const dr = r2(clean.reduce((s, l) => s + num(l.debit), 0)), cr = r2(clean.reduce((s, l) => s + num(l.credit), 0))
   if (!clean.length || Math.abs(dr - cr) > 0.01) throw new Error(`Journal not balanced (Dr ${dr} / Cr ${cr})`)
   const [[{ jeNum }]] = await db.query(
     "SELECT CONCAT('JE-', LPAD(COALESCE(MAX(id),0)+1,4,'0')) AS jeNum FROM journal_entries WHERE company_id=?", [cid])
   const [r] = await db.query(
-    "INSERT INTO journal_entries (company_id,je_number,description,entry_date,reference,status,source_type,source_id) VALUES (?,?,?,?,?,'posted',?,?)",
-    [cid, jeNum, description || null, date, reference || null, source_type || null, source_id || null])
+    "INSERT INTO journal_entries (company_id,branch_id,je_number,description,entry_date,reference,status,source_type,source_id) VALUES (?,?,?,?,?,?,'posted',?,?)",
+    [cid, branch_id || null, jeNum, description || null, date, reference || null, source_type || null, source_id || null])
   await db.query('INSERT INTO journal_lines (je_id,account_id,description,debit,credit) VALUES ?',
     [clean.map(l => [r.insertId, l.account_id, l.description || null, r2(num(l.debit)), r2(num(l.credit))])])
   return r.insertId
@@ -161,7 +162,7 @@ export async function syncInvoiceJournal(cid, invoiceId) {
       const revenue = r2(total - vat - govt)
       const d = await conn.query("SELECT DATE_FORMAT(?, '%Y-%m-%d') AS d", [inv.issue_date]).then(x => x[0][0].d)
       await postJournal(conn, cid, {
-        date: d, reference: inv.invoice_number, source_type: 'invoice', source_id: invoiceId,
+        date: d, reference: inv.invoice_number, source_type: 'invoice', source_id: invoiceId, branch_id: inv.branch_id,
         description: `Sale ${inv.invoice_number}${inv.customer_name ? ' — ' + inv.customer_name : ''} (${method.replace('_', ' ')})`,
         lines: [
           { account_id: byCode[debitCode].id, debit: total },
@@ -196,7 +197,7 @@ export async function syncExpenseJournal(cid, expenseId) {
       const amount = r2(num(e.amount)), vat = r2(num(e.vat_input))
       const d = await conn.query("SELECT DATE_FORMAT(?, '%Y-%m-%d') AS d", [e.expense_date]).then(x => x[0][0].d)
       await postJournal(conn, cid, {
-        date: d, reference: e.reference, source_type: 'expense', source_id: expenseId,
+        date: d, reference: e.reference, source_type: 'expense', source_id: expenseId, branch_id: e.branch_id,
         description: `Expense: ${e.description}${e.supplier ? ' — ' + e.supplier : ''}`,
         lines: [
           { account_id: acc.id, debit: amount },
@@ -213,10 +214,10 @@ export async function removeExpenseJournal(cid, expenseId) { await removeSource(
 
 // ─── Balances ───────────────────────────────────────────────────────────────
 const DEBIT_NORMAL = t => t === 'asset' || t === 'expense'
-async function balancesUpTo(cid, to, from) {
+async function balancesUpTo(cid, to, from, bs = '') {
   const sql = `SELECT ca.id, ca.code, ca.name, ca.type,
-           COALESCE(SUM(CASE WHEN je.id IS NOT NULL ${to ? 'AND je.entry_date<=?' : ''} ${from ? 'AND je.entry_date>=?' : ''} THEN jl.debit END),0) AS dr,
-           COALESCE(SUM(CASE WHEN je.id IS NOT NULL ${to ? 'AND je.entry_date<=?' : ''} ${from ? 'AND je.entry_date>=?' : ''} THEN jl.credit END),0) AS cr
+           COALESCE(SUM(CASE WHEN je.id IS NOT NULL ${bs} ${to ? 'AND je.entry_date<=?' : ''} ${from ? 'AND je.entry_date>=?' : ''} THEN jl.debit END),0) AS dr,
+           COALESCE(SUM(CASE WHEN je.id IS NOT NULL ${bs} ${to ? 'AND je.entry_date<=?' : ''} ${from ? 'AND je.entry_date>=?' : ''} THEN jl.credit END),0) AS cr
          FROM chart_of_accounts ca
          LEFT JOIN journal_lines jl ON jl.account_id=ca.id
          LEFT JOIN journal_entries je ON je.id=jl.je_id AND je.status='posted'
@@ -271,13 +272,13 @@ export function registerAccounting(app) {
     if (from) {
       const [[o]] = await pool.query(
         `SELECT COALESCE(SUM(jl.debit),0) AS dr, COALESCE(SUM(jl.credit),0) AS cr FROM journal_lines jl
-         JOIN journal_entries je ON je.id=jl.je_id WHERE jl.account_id=? AND je.company_id=? AND je.status='posted' AND je.entry_date<?`, [accountId, cid, from])
+         JOIN journal_entries je ON je.id=jl.je_id WHERE jl.account_id=? AND je.company_id=?${bsql(req, 'je.branch_id')} AND je.status='posted' AND je.entry_date<?`, [accountId, cid, from])
       opening = r2(sign * (num(o.dr) - num(o.cr)))
     }
     let sql = `SELECT DATE_FORMAT(je.entry_date,'%Y-%m-%d') AS date, je.je_number, je.reference, COALESCE(jl.description, je.description) AS description,
                  jl.debit, jl.credit, je.id AS je_id
                FROM journal_lines jl JOIN journal_entries je ON je.id=jl.je_id
-               WHERE jl.account_id=? AND je.company_id=? AND je.status='posted'`
+               WHERE jl.account_id=? AND je.company_id=?${bsql(req, 'je.branch_id')} AND je.status='posted'`
     const p = [accountId, cid]
     if (from) { sql += ' AND je.entry_date>=?'; p.push(from) }
     if (to)   { sql += ' AND je.entry_date<=?'; p.push(to) }
@@ -295,7 +296,7 @@ export function registerAccounting(app) {
   app.get('/api/:cid/accounting/trial-balance', async (req, res) => {
     await ensureCoA(req.params.cid)
     const to = isDate(req.query.to) ? req.query.to : today()
-    const rows = (await balancesUpTo(req.params.cid, to)).filter(r => r.debit || r.credit)
+    const rows = (await balancesUpTo(req.params.cid, to, null, bsql(req, 'je.branch_id'))).filter(r => r.debit || r.credit)
     // trial balance shows net debit / net credit per account
     const tb = rows.map(r => { const net = r2(r.debit - r.credit); return { ...r, tb_debit: net > 0 ? net : 0, tb_credit: net < 0 ? -net : 0 } })
     // Entries whose debits and credits differ (e.g. legacy/imported data) — they make the books unbalanced
@@ -303,7 +304,7 @@ export function registerAccounting(app) {
       `SELECT je.id, je.je_number, DATE_FORMAT(je.entry_date,'%Y-%m-%d') AS date, LEFT(COALESCE(je.description,''),80) AS description,
               COALESCE(SUM(jl.debit),0) AS debit, COALESCE(SUM(jl.credit),0) AS credit
        FROM journal_entries je LEFT JOIN journal_lines jl ON jl.je_id=je.id
-       WHERE je.company_id=? AND je.status='posted' AND je.entry_date<=?
+       WHERE je.company_id=?${bsql(req, 'je.branch_id')} AND je.status='posted' AND je.entry_date<=?
        GROUP BY je.id HAVING ABS(COALESCE(SUM(jl.debit),0) - COALESCE(SUM(jl.credit),0)) > 0.01`, [req.params.cid, to])
     res.json({ as_of: to, rows: tb, total_debit: r2(tb.reduce((s, r) => s + r.tb_debit, 0)), total_credit: r2(tb.reduce((s, r) => s + r.tb_credit, 0)),
       unbalanced_entries: bad.map(x => ({ ...x, debit: num(x.debit), credit: num(x.credit) })) })
@@ -314,7 +315,7 @@ export function registerAccounting(app) {
     const t = today()
     const from = isDate(req.query.from) ? req.query.from : t.slice(0, 8) + '01'
     const to   = isDate(req.query.to) ? req.query.to : t
-    const all = await balancesUpTo(req.params.cid, to, from)
+    const all = await balancesUpTo(req.params.cid, to, from, bsql(req, 'je.branch_id'))
     const revenue = all.filter(a => a.type === 'revenue' && (a.debit || a.credit))
     const expenses = all.filter(a => a.type === 'expense' && (a.debit || a.credit))
     const totalRevenue = r2(revenue.reduce((s, a) => s + a.balance, 0))
@@ -325,7 +326,7 @@ export function registerAccounting(app) {
   app.get('/api/:cid/accounting/balance-sheet', async (req, res) => {
     await ensureCoA(req.params.cid)
     const asOf = isDate(req.query.as_of) ? req.query.as_of : today()
-    const all = await balancesUpTo(req.params.cid, asOf)
+    const all = await balancesUpTo(req.params.cid, asOf, null, bsql(req, 'je.branch_id'))
     const pick = t => all.filter(a => a.type === t && (a.debit || a.credit))
     const assets = pick('asset'), liabilities = pick('liability'), equity = pick('equity')
     const earnings = r2(all.filter(a => a.type === 'revenue').reduce((s, a) => s + a.balance, 0) - all.filter(a => a.type === 'expense').reduce((s, a) => s + a.balance, 0))
@@ -338,7 +339,7 @@ export function registerAccounting(app) {
   // Cash / bank / petty cash balances
   app.get('/api/:cid/accounting/cash-summary', async (req, res) => {
     await ensureCoA(req.params.cid)
-    const all = await balancesUpTo(req.params.cid, null)
+    const all = await balancesUpTo(req.params.cid, null, null, bsql(req, 'je.branch_id'))
     const g = c => (all.find(a => a.code === c) || { balance: 0 }).balance
     res.json({ cash: g('1100'), bank: g('1110'), petty: g('1120') })
   })
@@ -349,7 +350,7 @@ export function registerAccounting(app) {
   app.get('/api/:cid/vouchers', async (req, res) => {
     const { type } = req.query
     let sql = `SELECT v.*, DATE_FORMAT(v.voucher_date,'%Y-%m-%d') AS date, ca.code AS account_code, ca.name AS account_name
-               FROM cash_vouchers v JOIN chart_of_accounts ca ON ca.id=v.account_id WHERE v.company_id=?`
+               FROM cash_vouchers v JOIN chart_of_accounts ca ON ca.id=v.account_id WHERE v.company_id=?${bsql(req, 'v.branch_id')}`
     const p = [req.params.cid]
     if (type) { sql += ' AND v.type IN (?)'; p.push(String(type).split(',')) }
     sql += ' ORDER BY v.voucher_date DESC, v.id DESC LIMIT 300'
@@ -369,8 +370,11 @@ export function registerAccounting(app) {
     if (!counter) return res.status(400).json({ error: 'Select an account' })
     const main = (type === 'bank_receipt' || type === 'bank_payment') ? byCode['1110'] : byCode['1120']
     if (counter.id === main.id) return res.status(400).json({ error: `Account cannot be the same as ${main.name}` })
+    let branchId
+    try { branchId = await writeBranchId(req, cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
     if (type === 'petty_out') {
-      const bal = (await balancesUpTo(cid, null)).find(a => a.code === '1120').balance
+      // each branch keeps its own petty cash
+      const bal = (await balancesUpTo(cid, null, null, ` AND je.branch_id=${Number(branchId)}`)).find(a => a.code === '1120').balance
       if (amt > bal + 0.001) return res.status(400).json({ error: `Insufficient petty cash — balance is AED ${bal.toFixed(2)}` })
     }
     const conn = await pool.getConnection()
@@ -380,14 +384,14 @@ export function registerAccounting(app) {
         "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(voucher_no,'-',-1) AS UNSIGNED)),0)+1 AS n FROM cash_vouchers WHERE company_id=? AND type=?", [cid, type])
       const voucherNo = `${PREFIX[type]}-${String(n.n).padStart(4, '0')}`
       const [r] = await conn.query(
-        'INSERT INTO cash_vouchers (company_id,voucher_no,type,voucher_date,account_id,amount,party,description,reference) VALUES (?,?,?,?,?,?,?,?,?)',
-        [cid, voucherNo, type, date, counter.id, amt, party || null, description || null, reference || null])
+        'INSERT INTO cash_vouchers (company_id,branch_id,voucher_no,type,voucher_date,account_id,amount,party,description,reference) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        [cid, branchId, voucherNo, type, date, counter.id, amt, party || null, description || null, reference || null])
       const label = { bank_receipt: 'Bank receipt', bank_payment: 'Bank payment', petty_in: 'Petty cash top-up', petty_out: 'Petty cash expense' }[type]
       const lines = (type === 'bank_receipt' || type === 'petty_in')
         ? [{ account_id: main.id, debit: amt }, { account_id: counter.id, credit: amt }]
         : [{ account_id: counter.id, debit: amt }, { account_id: main.id, credit: amt }]
       await postJournal(conn, cid, {
-        date, reference: voucherNo, source_type: 'voucher', source_id: r.insertId,
+        date, reference: voucherNo, source_type: 'voucher', source_id: r.insertId, branch_id: branchId,
         description: `${label} ${voucherNo}${party ? ' — ' + party : ''}${description ? ': ' + description : ''}`, lines,
       })
       await conn.commit()
@@ -399,6 +403,8 @@ export function registerAccounting(app) {
 
   app.delete('/api/:cid/vouchers/:id', async (req, res) => {
     const cid = req.params.cid
+    const [[mine]] = await pool.query(`SELECT id FROM cash_vouchers WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, cid])
+    if (!mine) return res.status(404).json({ error: 'Not found' })
     const conn = await pool.getConnection()
     try {
       await conn.beginTransaction()
@@ -412,9 +418,10 @@ export function registerAccounting(app) {
   // ─── Dashboard (real data) ───────────────────────────────────────────────
   app.get('/api/:cid/dashboard', async (req, res) => {
     const cid = req.params.cid
+    const b = bsql(req, 'branch_id'), bi = bsql(req, 'i.branch_id'), ba = bsql(req, 'a.branch_id')
     const [week] = await pool.query(
       `SELECT DATE_FORMAT(issue_date,'%Y-%m-%d') AS d, COALESCE(SUM(total),0) AS amount, COUNT(*) AS cnt FROM invoices
-       WHERE company_id=? AND status='posted' AND issue_date >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND issue_date <= CURDATE() GROUP BY d`, [cid])
+       WHERE company_id=?${b} AND status='posted' AND issue_date >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) AND issue_date <= CURDATE() GROUP BY d`, [cid])
     const wk = {}; week.forEach(w => { wk[w.d] = { amount: num(w.amount), count: w.cnt } })
     const days = []
     for (let i = 6; i >= 0; i--) {
@@ -424,21 +431,21 @@ export function registerAccounting(app) {
     }
     const [payments] = await pool.query(
       `SELECT payment_method AS method, COALESCE(SUM(total),0) AS amount, COUNT(*) AS cnt FROM invoices
-       WHERE company_id=? AND status='posted' AND MONTH(issue_date)=MONTH(CURDATE()) AND YEAR(issue_date)=YEAR(CURDATE())
+       WHERE company_id=?${b} AND status='posted' AND MONTH(issue_date)=MONTH(CURDATE()) AND YEAR(issue_date)=YEAR(CURDATE())
        GROUP BY payment_method ORDER BY amount DESC`, [cid])
     const [top] = await pool.query(
       `SELECT il.description AS name, SUM(il.quantity) AS qty, SUM(il.line_amount) AS amount FROM invoice_lines il
-       JOIN invoices i ON i.id=il.invoice_id WHERE i.company_id=? AND i.status='posted'
+       JOIN invoices i ON i.id=il.invoice_id WHERE i.company_id=?${bi} AND i.status='posted'
        AND MONTH(i.issue_date)=MONTH(CURDATE()) AND YEAR(i.issue_date)=YEAR(CURDATE())
        GROUP BY il.description ORDER BY amount DESC LIMIT 5`, [cid])
     const [recent] = await pool.query(
-      `SELECT id, invoice_number, customer_name, total, status, payment_method FROM invoices WHERE company_id=? ORDER BY created_at DESC, id DESC LIMIT 5`, [cid])
+      `SELECT id, invoice_number, customer_name, total, status, payment_method FROM invoices WHERE company_id=?${b} ORDER BY created_at DESC, id DESC LIMIT 5`, [cid])
     const [apps] = await pool.query(
       `SELECT a.id, a.app_number, a.service_type, a.status, COALESCE(a.customer_name, c.name) AS customer_name
        FROM applications a LEFT JOIN customers c ON c.id=a.customer_id
-       WHERE a.company_id=? AND a.status NOT IN ('completed','rejected') ORDER BY a.created_at DESC LIMIT 5`, [cid])
+       WHERE a.company_id=?${ba} AND a.status NOT IN ('completed','rejected') ORDER BY a.created_at DESC LIMIT 5`, [cid])
     const [[outstanding]] = await pool.query(
-      "SELECT COALESCE(SUM(total),0) AS t FROM invoices WHERE company_id=? AND status='posted' AND payment_method='customer_credit'", [cid])
+      `SELECT COALESCE(SUM(total),0) AS t FROM invoices WHERE company_id=?${b} AND status='posted' AND payment_method='customer_credit'`, [cid])
     res.json({
       week: days, payments: payments.map(p => ({ method: p.method, amount: num(p.amount), count: p.cnt })),
       top: top.map(t => ({ name: t.name, qty: num(t.qty), amount: num(t.amount) })),

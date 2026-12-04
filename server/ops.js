@@ -4,6 +4,7 @@
 //   3. Cashier shifts (opening float, expected vs counted cash, difference)
 //   4. Reports: profit by service / period, staff sales & commission, money pending from customers
 import pool from './db.js'
+import { bsql, cbsql, writeBranchId, sendBranchError } from './branches.js'
 
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0 }
 const r2  = v => Math.round(v * 100) / 100
@@ -59,10 +60,14 @@ async function sendWhatsAppTemplate(phone, vars) {
 const RENEWAL_SQL = `
   SELECT d.id, d.name, d.file_path AS file_name, DATE_FORMAT(d.expires_at,'%Y-%m-%d') AS expires_at,
          d.customer_id, c.name AS customer_name, c.phone, d.last_reminded_at, d.reminder_count,
-         DATEDIFF(d.expires_at, CURDATE()) AS days_left, co.name AS company_name
+         DATEDIFF(d.expires_at, CURDATE()) AS days_left,
+         CASE WHEN b.name IS NOT NULL AND (SELECT COUNT(*) FROM branches x WHERE x.company_id=d.company_id AND x.is_active=1) > 1
+              THEN CONCAT(co.name, ' – ', b.name) ELSE co.name END AS company_name,
+         b.phone AS branch_phone
   FROM documents d
   LEFT JOIN customers c  ON c.id = d.customer_id
-  LEFT JOIN companies co ON co.id = d.company_id`
+  LEFT JOIN companies co ON co.id = d.company_id
+  LEFT JOIN branches b   ON b.id = d.branch_id`
 
 // Send every reminder that is due and has not been sent yet. Safe to run repeatedly.
 export async function runAutoReminders(cid = null) {
@@ -83,13 +88,13 @@ export async function runAutoReminders(cid = null) {
     try {
       await sendWhatsAppTemplate(phone, [d.customer_name, d.name, fmtDate(d.expires_at), d.company_name])
       await pool.query(
-        "INSERT INTO reminder_log (company_id,document_id,customer_id,mode,stage_days,status,phone,message) SELECT company_id,id,customer_id,'auto',?,'sent',?,? FROM documents WHERE id=?",
+        "INSERT INTO reminder_log (company_id,branch_id,document_id,customer_id,mode,stage_days,status,phone,message) SELECT company_id,branch_id,id,customer_id,'auto',?,'sent',?,? FROM documents WHERE id=?",
         [stage, phone, message, d.id])
       await pool.query('UPDATE documents SET last_reminded_at=NOW(), reminder_count=reminder_count+1 WHERE id=?', [d.id])
       sent++
     } catch (e) {
       await pool.query(
-        "INSERT INTO reminder_log (company_id,document_id,customer_id,mode,stage_days,status,phone,message,error) SELECT company_id,id,customer_id,'auto',?,'failed',?,?,? FROM documents WHERE id=?",
+        "INSERT INTO reminder_log (company_id,branch_id,document_id,customer_id,mode,stage_days,status,phone,message,error) SELECT company_id,branch_id,id,customer_id,'auto',?,'failed',?,?,? FROM documents WHERE id=?",
         [stage, phone, message, String(e.message).slice(0, 300), d.id])
       failed++
     }
@@ -159,7 +164,7 @@ export function registerOps(app) {
   app.get('/api/:cid/renewals', async (req, res) => {
     const ahead = Math.min(Math.max(parseInt(req.query.days) || 90, 1), 365)
     const [rows] = await pool.query(
-      `${RENEWAL_SQL} WHERE d.company_id=? AND d.expires_at IS NOT NULL
+      `${RENEWAL_SQL} WHERE d.company_id=?${cbsql(req, 'c.branch_id')} AND d.expires_at IS NOT NULL
          AND DATEDIFF(d.expires_at, CURDATE()) BETWEEN -90 AND ?
        ORDER BY d.expires_at ASC`, [req.params.cid, ahead])
     res.json(rows.map(d => ({
@@ -172,11 +177,13 @@ export function registerOps(app) {
   // staff opened WhatsApp for this customer → remember it
   app.post('/api/:cid/renewals/:docId/reminded', async (req, res) => {
     const { user_id, message, phone } = req.body || {}
-    const [[d]] = await pool.query('SELECT id, customer_id FROM documents WHERE id=? AND company_id=?', [req.params.docId, req.params.cid])
+    const [[d]] = await pool.query(
+      `SELECT d.id, d.customer_id, d.branch_id FROM documents d LEFT JOIN customers c ON c.id=d.customer_id
+       WHERE d.id=? AND d.company_id=?${cbsql(req, 'c.branch_id')}`, [req.params.docId, req.params.cid])
     if (!d) return res.status(404).json({ error: 'Document not found' })
     await pool.query(
-      "INSERT INTO reminder_log (company_id,document_id,customer_id,mode,status,phone,message,sent_by) VALUES (?,?,?,'manual','sent',?,?,?)",
-      [req.params.cid, d.id, d.customer_id, phone || null, String(message || '').slice(0, 1000), user_id || null])
+      "INSERT INTO reminder_log (company_id,branch_id,document_id,customer_id,mode,status,phone,message,sent_by) VALUES (?,?,?,?,'manual','sent',?,?,?)",
+      [req.params.cid, req.auth.branchId || d.branch_id || null, d.id, d.customer_id, phone || null, String(message || '').slice(0, 1000), req.auth.userId || user_id || null])
     await pool.query('UPDATE documents SET last_reminded_at=NOW(), reminder_count=reminder_count+1 WHERE id=?', [d.id])
     res.json({ ok: true })
   })
@@ -195,7 +202,7 @@ export function registerOps(app) {
               c.name AS customer_name, u.name AS sent_by_name
        FROM reminder_log l
        LEFT JOIN documents d ON d.id=l.document_id LEFT JOIN customers c ON c.id=l.customer_id LEFT JOIN users u ON u.id=l.sent_by
-       WHERE l.company_id=? ORDER BY l.id DESC LIMIT 100`, [req.params.cid])
+       WHERE l.company_id=?${cbsql(req, 'c.branch_id')} ORDER BY l.id DESC LIMIT 100`, [req.params.cid])
     res.json(rows)
   })
 
@@ -230,7 +237,8 @@ export function registerOps(app) {
     const [rows] = await pool.query(
       `SELECT payment_method AS m, COUNT(*) AS n, COALESCE(SUM(total),0) AS t FROM invoices
        WHERE company_id=? AND status='posted' AND created_by=? AND created_at>=? AND created_at<=COALESCE(?, NOW())
-       GROUP BY payment_method`, [s.company_id, s.user_id, s.opened_at, s.closed_at])
+         AND (? IS NULL OR branch_id=?)
+       GROUP BY payment_method`, [s.company_id, s.user_id, s.opened_at, s.closed_at, s.branch_id, s.branch_id])
     const by = {}; let count = 0
     rows.forEach(r => { by[r.m] = r2(num(r.t)); count += r.n })
     return { cash_sales: by.cash || 0, card_sales: by.card || 0, transfer_sales: by.bank_transfer || 0, credit_sales: by.customer_credit || 0, invoice_count: count }
@@ -241,29 +249,36 @@ export function registerOps(app) {
     return { ...s, ...t, expected_cash: r2(num(s.opening_cash) + t.cash_sales) }
   }
 
+  // the signed-in person's open shift (in the branch being worked in)
   app.get('/api/:cid/shifts/current', async (req, res) => {
-    const [[s]] = await pool.query("SELECT * FROM shifts WHERE company_id=? AND user_id=? AND status='open' ORDER BY id DESC LIMIT 1", [req.params.cid, req.query.user_id || 0])
+    const [[s]] = await pool.query(
+      `SELECT s.*, b.name AS branch_name FROM shifts s LEFT JOIN branches b ON b.id=s.branch_id
+       WHERE s.company_id=? AND s.user_id=? AND s.status='open'${bsql(req, 's.branch_id')} ORDER BY s.id DESC LIMIT 1`, [req.params.cid, req.auth.userId])
     res.json(s ? await withLive(s) : null)
   })
 
   app.get('/api/:cid/shifts', async (req, res) => {
     const { from, to, user_id } = req.query
-    let sql = 'SELECT * FROM shifts WHERE company_id=?'; const p = [req.params.cid]
-    if (isDate(from)) { sql += ' AND DATE(opened_at)>=?'; p.push(from) }
-    if (isDate(to))   { sql += ' AND DATE(opened_at)<=?'; p.push(to) }
-    if (user_id)      { sql += ' AND user_id=?'; p.push(user_id) }
-    const [rows] = await pool.query(sql + ' ORDER BY opened_at DESC LIMIT 300', p)
+    let sql = 'SELECT s.*, b.name AS branch_name, b.code AS branch_code FROM shifts s LEFT JOIN branches b ON b.id=s.branch_id WHERE s.company_id=?' + bsql(req, 's.branch_id'); const p = [req.params.cid]
+    if (isDate(from)) { sql += ' AND DATE(s.opened_at)>=?'; p.push(from) }
+    if (isDate(to))   { sql += ' AND DATE(s.opened_at)<=?'; p.push(to) }
+    if (user_id)      { sql += ' AND s.user_id=?'; p.push(user_id) }
+    const [rows] = await pool.query(sql + ' ORDER BY s.opened_at DESC LIMIT 300', p)
     res.json(await Promise.all(rows.map(withLive)))
   })
 
   app.post('/api/:cid/shifts/open', async (req, res) => {
-    const { user_id, user_name } = req.body || {}
+    // a shift is the signed-in person's cash drawer in one branch
+    const user_id = req.auth.userId, user_name = req.auth.name
     const opening = num(req.body?.opening_cash)
-    if (!user_id) return res.status(400).json({ error: 'user_id required' })
     if (opening < 0) return res.status(400).json({ error: 'Opening cash cannot be negative' })
-    const [[open]] = await pool.query("SELECT id FROM shifts WHERE company_id=? AND user_id=? AND status='open'", [req.params.cid, user_id])
-    if (open) return res.status(409).json({ error: 'You already have an open shift' })
-    const [r] = await pool.query('INSERT INTO shifts (company_id,user_id,user_name,opening_cash) VALUES (?,?,?,?)', [req.params.cid, user_id, user_name || null, opening])
+    let branchId
+    try { branchId = await writeBranchId(req, req.params.cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
+    const [[open]] = await pool.query(
+      "SELECT s.id, s.branch_id, b.name AS branch_name FROM shifts s LEFT JOIN branches b ON b.id=s.branch_id WHERE s.company_id=? AND s.user_id=? AND s.status='open'", [req.params.cid, user_id])
+    if (open) return res.status(409).json({ error: open.branch_id && open.branch_id !== branchId
+      ? `You already have an open shift in ${open.branch_name}. Close it there first.` : 'You already have an open shift' })
+    const [r] = await pool.query('INSERT INTO shifts (company_id,branch_id,user_id,user_name,opening_cash) VALUES (?,?,?,?,?)', [req.params.cid, branchId, user_id, user_name || null, opening])
     const [[s]] = await pool.query('SELECT * FROM shifts WHERE id=?', [r.insertId])
     res.status(201).json(await withLive(s))
   })
@@ -271,7 +286,7 @@ export function registerOps(app) {
   app.post('/api/:cid/shifts/:id/close', async (req, res) => {
     const counted = parseFloat(req.body?.counted_cash)
     if (!Number.isFinite(counted) || counted < 0) return res.status(400).json({ error: 'Enter the cash you counted' })
-    const [[s]] = await pool.query("SELECT * FROM shifts WHERE id=? AND company_id=? AND status='open'", [req.params.id, req.params.cid])
+    const [[s]] = await pool.query(`SELECT * FROM shifts WHERE id=? AND company_id=? AND status='open'${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
     if (!s) return res.status(404).json({ error: 'Open shift not found' })
     const t = await shiftTotals(s)
     const expected = r2(num(s.opening_cash) + t.cash_sales)
@@ -304,7 +319,7 @@ export function registerOps(app) {
               l.vat_category, l.quantity, l.line_amount, f.svc_total
        FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id
        JOIN (SELECT invoice_id, SUM(CASE WHEN vat_category<>'O' THEN line_amount ELSE 0 END) AS svc_total FROM invoice_lines GROUP BY invoice_id) f ON f.invoice_id=i.id
-       WHERE i.company_id=? AND i.status='posted' AND i.issue_date BETWEEN ? AND ?`, [req.params.cid, from, to])
+       WHERE i.company_id=?${bsql(req, 'i.branch_id')} AND i.status='posted' AND i.issue_date BETWEEN ? AND ?`, [req.params.cid, from, to])
 
     const svc = new Map(), per = new Map()
     const bucket = (map, key, init) => { if (!map.has(key)) map.set(key, init()); return map.get(key) }
@@ -322,7 +337,7 @@ export function registerOps(app) {
     }
     // expenses in the period: government-fee payments (what was paid out for customers) vs everyday running costs
     const [exps] = await pool.query(
-      "SELECT DATE_FORMAT(expense_date,'%Y-%m-%d') AS d, category, amount FROM expenses WHERE company_id=? AND expense_date BETWEEN ? AND ?", [req.params.cid, from, to])
+      `SELECT DATE_FORMAT(expense_date,'%Y-%m-%d') AS d, category, amount FROM expenses WHERE company_id=?${bsql(req, 'branch_id')} AND expense_date BETWEEN ? AND ?`, [req.params.cid, from, to])
     let opex = 0, govPaid = 0
     for (const e of exps) {
       const p = bucket(per, periodKey(e.d, group), newPer)
@@ -354,11 +369,11 @@ export function registerOps(app) {
               COUNT(*) AS invoices, COALESCE(SUM(i.subtotal),0) AS sales, COALESCE(SUM(g.gov),0) AS gov
        FROM invoices i LEFT JOIN users u ON u.id=i.created_by
        LEFT JOIN (SELECT invoice_id, SUM(line_amount) AS gov FROM invoice_lines WHERE vat_category='O' GROUP BY invoice_id) g ON g.invoice_id=i.id
-       WHERE i.company_id=? AND i.status='posted' AND i.issue_date BETWEEN ? AND ?
+       WHERE i.company_id=?${bsql(req, 'i.branch_id')} AND i.status='posted' AND i.issue_date BETWEEN ? AND ?
        GROUP BY i.created_by ORDER BY sales DESC`, [req.params.cid, from, to])
     const [sh] = await pool.query(
       `SELECT user_id, COUNT(*) AS shifts, COALESCE(SUM(difference),0) AS diff FROM shifts
-       WHERE company_id=? AND status='closed' AND DATE(closed_at) BETWEEN ? AND ? GROUP BY user_id`, [req.params.cid, from, to])
+       WHERE company_id=?${bsql(req, 'branch_id')} AND status='closed' AND DATE(closed_at) BETWEEN ? AND ? GROUP BY user_id`, [req.params.cid, from, to])
     const diffBy = new Map(sh.map(r => [r.user_id, r]))
     const staff = rows.map(r => {
       const income = r2(num(r.sales) - num(r.gov)), rate = num(r.rate)
@@ -380,12 +395,12 @@ export function registerOps(app) {
               MIN(DATE_FORMAT(i.issue_date,'%Y-%m-%d')) AS oldest, MAX(DATEDIFF(CURDATE(), i.issue_date)) AS age_days, COUNT(*) AS invoices,
               MAX(c.phone) AS phone
        FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id
-       WHERE i.company_id=? AND i.status='posted' AND i.payment_method='customer_credit'
+       WHERE i.company_id=?${bsql(req, 'i.branch_id')} AND i.status='posted' AND i.payment_method='customer_credit'
        GROUP BY COALESCE(i.customer_id,0), LOWER(COALESCE(i.customer_name,''))`, [cid])
     const [rec] = await pool.query(
       `SELECT LOWER(TRIM(v.party)) AS party, SUM(v.amount) AS paid FROM cash_vouchers v
        JOIN chart_of_accounts a ON a.id=v.account_id
-       WHERE v.company_id=? AND v.type='bank_receipt' AND a.code='1200' GROUP BY LOWER(TRIM(v.party))`, [cid])
+       WHERE v.company_id=?${bsql(req, 'v.branch_id')} AND v.type='bank_receipt' AND a.code='1200' GROUP BY LOWER(TRIM(v.party))`, [cid])
     const paid = new Map(rec.map(r => [r.party, num(r.paid)]))
     let unmatched = rec.reduce((a, r) => a + num(r.paid), 0)
     const customers = inv.map(r => {

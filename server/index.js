@@ -9,6 +9,9 @@ import { registerOps } from './ops.js'
 import { registerQuotes, sendMail } from './quotes.js'
 import { syncIdDocument, syncCustomerFromDoc, cleanDate, cleanNumber } from './ids.js'
 import { registerRoles, resolveRole, lastAdminGuard } from './roles.js'
+import { authMiddleware, issueToken, setSessionCookie, clearSessionCookie, profileOf, loadSessionUser, hasPerm } from './auth.js'
+import { ensureBranches, registerBranches, assignUsersWithoutBranch, branchSessionInfo, setUserBranches,
+  bsql, cbsql, writeBranchId, sendBranchError, nextDocNumber, sellerIdentity } from './branches.js'
 import { registerAccounting, ensureAccountingSchema, syncInvoiceJournal, syncExpenseJournal, removeExpenseJournal } from './accounting.js'
 
 dotenv.config()
@@ -16,21 +19,24 @@ dotenv.config()
 const app = express()
 app.use(cors())
 app.use(express.json({ limit: '3mb' }))   // logos are sent as data URLs
+app.use(authMiddleware)                    // every /api route (except login/health) needs a signed-in session
 try { await repairSchema() } catch (e) { console.error('schema-repair failed:', e.message) }
 await ensureAccountingSchema()
 await ensureInvoiceSettingsSchema()
+try { await ensureBranches() } catch (e) { console.error('branches setup failed:', e.message) }
 registerAccounting(app)
 registerInvoiceSettings(app)
 registerOps(app)
 registerQuotes(app)
 registerRoles(app)
+registerBranches(app)
 
 // ─── AUTH ──────────────────────────────────────────────────
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body
   if (!email || !password) return res.status(400).json({ error: 'Email and password required' })
   const [[user]] = await pool.query(
-    `SELECT u.id,u.name,u.email,u.password,u.role,u.is_active,u.company_id,
+    `SELECT u.id,u.name,u.email,u.password,u.role,u.is_active,u.company_id,u.session_version,
             c.name AS company_name, c.status AS company_status
      FROM users u LEFT JOIN companies c ON u.company_id=c.id
      WHERE u.email=?`, [email])
@@ -42,17 +48,17 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(403).json({ error: 'Company account is suspended — contact support' })
   // Update last_login
   await pool.query('UPDATE users SET last_login=NOW() WHERE id=?', [user.id])
-  res.json({
-    id:           user.id,
-    name:         user.name,
-    email:        user.email,
-    role:         user.role,
-    company_id:   user.company_id,
-    company_name: user.company_name,
-  })
+  setSessionCookie(req, res, issueToken(user))
+  res.json({ ...profileOf(user), ...await branchSessionInfo(user) })
 })
 
-app.post('/api/auth/logout', (req, res) => res.json({ ok: true }))
+app.post('/api/auth/logout', (req, res) => { clearSessionCookie(req, res); res.json({ ok: true }) })
+
+// who is signed in (the browser checks this on load; an old or expired session gets 401 → login page)
+app.get('/api/auth/me', async (req, res) => {
+  const u = await loadSessionUser(req.auth.userId)
+  res.json({ ...profileOf(u), ...await branchSessionInfo(u) })
+})
 
 // ─── Health ────────────────────────────────────────────────
 app.get('/api/health', async (req, res) => {
@@ -85,7 +91,9 @@ app.get('/api/admin/stats', async (req, res) => {
 // ─── COMPANIES ─────────────────────────────────────────────
 app.get('/api/companies', async (req, res) => {
   const [rows] = await pool.query(`
-    SELECT c.*, p.name AS plan_name, p.price_monthly
+    SELECT c.*, p.name AS plan_name, p.price_monthly, p.max_users AS plan_max_users, p.max_branches AS plan_max_branches,
+           (SELECT COUNT(*) FROM branches b WHERE b.company_id=c.id AND b.is_active=1) AS branch_count,
+           (SELECT COUNT(*) FROM users u WHERE u.company_id=c.id) AS user_count
     FROM companies c LEFT JOIN plans p ON c.plan_id=p.id
     ORDER BY c.created_at DESC`)
   res.json(rows)
@@ -151,12 +159,14 @@ app.post('/api/companies', async (req, res) => {
       `INSERT INTO services (company_id,name,category,unit_price,vat_category,is_active,icon) VALUES ${placeholders}`,
       values)
   }
+  await assignUsersWithoutBranch(newCid)              // every company starts with a Main Branch
   const [[company]] = await pool.query('SELECT * FROM companies WHERE id=?', [newCid])
   if (adm) {
     const hash = await bcrypt.hash(adm.password, 10)
     const [u] = await pool.query('INSERT INTO users (name,email,password,role,company_id,is_active,phone) VALUES (?,?,?,?,?,1,?)',
       [adm.name, adm.email, hash, 'admin', newCid, adm.phone])
     company.admin = { id: u.insertId, name: adm.name, email: adm.email }
+    await assignUsersWithoutBranch(newCid)            // the admin works in the new Main Branch
     if (admin.welcome) {
       const login = admin.login_url || ''
       company.welcome = await sendMail({ to: adm.email, fromName: name, subject: `Your ${name} account is ready`,
@@ -175,10 +185,22 @@ app.get('/api/companies/:id', async (req, res) => {
   res.json(row)
 })
 
+// Company profile. Staff (with the settings permission) edit their own company's details;
+// plan, status and trial dates are Super Admin only. Only known columns are written.
+const COMPANY_PROFILE_COLS = ['name', 'name_ar', 'trn', 'cr_number', 'email', 'phone', 'address', 'emirate', 'country_code', 'logo_url']
+const COMPANY_ADMIN_COLS   = ['plan_id', 'status', 'trial_ends_at', 'max_branches']
 app.patch('/api/companies/:id', async (req, res) => {
-  const fields = Object.keys(req.body).map(k => `${k}=?`).join(',')
-  const vals   = [...Object.values(req.body), req.params.id]
-  await pool.query(`UPDATE companies SET ${fields} WHERE id=?`, vals)
+  if (!req.auth.isSuper && !await hasPerm(req, 'settings')) return res.status(403).json({ error: 'Not allowed' })
+  const allowed = req.auth.isSuper ? [...COMPANY_PROFILE_COLS, ...COMPANY_ADMIN_COLS] : COMPANY_PROFILE_COLS
+  const upd = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => allowed.includes(k)))
+  if ('max_branches' in upd) {
+    const n = upd.max_branches === '' || upd.max_branches == null ? null : parseInt(upd.max_branches)
+    if (n !== null && !(n >= 1)) return res.status(400).json({ error: 'Branch limit must be 1 or more, or empty for the plan limit' })
+    upd.max_branches = n
+  }
+  if (!Object.keys(upd).length) return res.status(400).json({ error: 'Nothing to update' })
+  const fields = Object.keys(upd).map(k => `\`${k}\`=?`).join(',')
+  await pool.query(`UPDATE companies SET ${fields} WHERE id=?`, [...Object.values(upd), req.params.id])
   const [[row]] = await pool.query('SELECT * FROM companies WHERE id=?', [req.params.id])
   res.json(row)
 })
@@ -235,11 +257,15 @@ app.delete('/api/companies/:id', async (req, res) => {
     await q('leads',               'DELETE FROM leads WHERE company_id=?')
     await q('applications',        'DELETE FROM applications WHERE company_id=?')
     await q('customers',           'DELETE FROM customers WHERE company_id=?')
+    await q('service_branch_prices','DELETE p FROM service_branch_prices p JOIN services s ON s.id=p.service_id WHERE s.company_id=?')
     await q('services',            'DELETE FROM services WHERE company_id=?')
     await q('subscription_payments','DELETE FROM subscription_payments WHERE company_id=?')
     await q('subscriptions',       'DELETE FROM subscriptions WHERE company_id=?')
     { const [r] = await conn.query('DELETE FROM audit_logs WHERE company_id=? OR user_id IN (SELECT id FROM users WHERE company_id=?)', [id, id]); removed.audit_logs = r.affectedRows }
+    await q('user_branches',       'DELETE ub FROM user_branches ub JOIN users u ON u.id=ub.user_id WHERE u.company_id=?')
     await q('users',               'DELETE FROM users WHERE company_id=?')
+    await q('doc_sequences',       'DELETE FROM doc_sequences WHERE company_id=?')
+    await q('branches',            'DELETE FROM branches WHERE company_id=?')
     await q('companies',           'DELETE FROM companies WHERE id=?')
     await conn.commit()
     res.json({ ok: true, deleted: co.name, removed })
@@ -251,8 +277,50 @@ app.delete('/api/companies/:id', async (req, res) => {
 
 // ─── PLANS ─────────────────────────────────────────────────
 app.get('/api/plans', async (req, res) => {
-  const [rows] = await pool.query('SELECT * FROM plans WHERE is_active=1 ORDER BY price_monthly')
+  const [rows] = await pool.query(
+    `SELECT p.*, (SELECT COUNT(*) FROM companies c WHERE c.plan_id=p.id) AS company_count
+     FROM plans p ${req.query.all ? '' : 'WHERE p.is_active=1'} ORDER BY p.price_monthly`)
   res.json(rows)
+})
+
+// Plan fields Super Admin can set. max_branches: null = unlimited.
+function cleanPlan(b, partial) {
+  const out = {}
+  if (b.name !== undefined) { out.name = String(b.name || '').trim().slice(0, 50); if (!out.name) return { error: 'Give the plan a name' } }
+  else if (!partial) return { error: 'Give the plan a name' }
+  for (const k of ['price_monthly', 'price_annual']) if (b[k] !== undefined) {
+    const n = parseFloat(b[k]); if (!(n >= 0)) return { error: 'Prices must be 0 or more' }; out[k] = Math.round(n * 100) / 100
+  }
+  if (!partial && (out.price_monthly === undefined || out.price_annual === undefined)) return { error: 'Monthly and annual prices are required' }
+  if (b.max_users !== undefined) { const n = parseInt(b.max_users); if (!(n >= 1)) return { error: 'Max users must be 1 or more' }; out.max_users = n }
+  if (b.max_branches !== undefined) {
+    const n = b.max_branches === '' || b.max_branches == null ? null : parseInt(b.max_branches)
+    if (n !== null && !(n >= 1)) return { error: 'Max branches must be 1 or more, or unlimited' }
+    out.max_branches = n
+  }
+  if (b.features !== undefined) out.features = JSON.stringify((Array.isArray(b.features) ? b.features : String(b.features || '').split('\n'))
+    .map(f => String(f).trim()).filter(Boolean).slice(0, 30))
+  if (b.is_active !== undefined) out.is_active = b.is_active ? 1 : 0
+  return { plan: out }
+}
+
+app.post('/api/plans', async (req, res) => {
+  const { plan, error } = cleanPlan(req.body || {}, false)
+  if (error) return res.status(400).json({ error })
+  const cols = Object.keys(plan)
+  const [r] = await pool.query(`INSERT INTO plans (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, cols.map(k => plan[k]))
+  const [[row]] = await pool.query('SELECT * FROM plans WHERE id=?', [r.insertId])
+  res.status(201).json(row)
+})
+
+app.patch('/api/plans/:id', async (req, res) => {
+  const { plan, error } = cleanPlan(req.body || {}, true)
+  if (error) return res.status(400).json({ error })
+  if (!Object.keys(plan).length) return res.status(400).json({ error: 'Nothing to update' })
+  await pool.query(`UPDATE plans SET ${Object.keys(plan).map(k => k + '=?').join(',')} WHERE id=?`, [...Object.values(plan), req.params.id])
+  const [[row]] = await pool.query('SELECT * FROM plans WHERE id=?', [req.params.id])
+  if (!row) return res.status(404).json({ error: 'Plan not found' })
+  res.json(row)
 })
 
 // ─── SUBSCRIPTIONS ─────────────────────────────────────────
@@ -276,11 +344,15 @@ app.post('/api/subscriptions', async (req, res) => {
 
 // ─── USERS ─────────────────────────────────────────────────
 const USER_SELECT = `SELECT u.id,u.name,u.email,u.role,u.role_id,r.name AS role_name,u.is_active,u.last_login,u.created_at,
-  u.company_id,u.phone,u.department,u.job_title,u.commission_rate,c.name AS company_name
+  u.company_id,u.phone,u.department,u.job_title,u.commission_rate,c.name AS company_name,u.default_branch_id,
+  (SELECT GROUP_CONCAT(ub.branch_id ORDER BY ub.branch_id) FROM user_branches ub WHERE ub.user_id=u.id) AS branch_ids
   FROM users u LEFT JOIN companies c ON u.company_id=c.id LEFT JOIN roles r ON r.id=u.role_id`
 
+// Staff only ever see and manage users of their own company; only Super Admin can make Super Admins.
+const ownCompany = (req, cid) => req.auth.isSuper || (cid != null && Number(cid) === Number(req.auth.companyId))
+
 app.get('/api/users', async (req, res) => {
-  const { company_id } = req.query
+  const company_id = req.auth.isSuper ? req.query.company_id : req.auth.companyId
   let sql = USER_SELECT
   const params = []
   if (company_id) { sql += ' WHERE u.company_id=?'; params.push(company_id) }
@@ -291,13 +363,16 @@ app.get('/api/users', async (req, res) => {
 
 app.get('/api/users/:id', async (req, res) => {
   const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [req.params.id])
-  if (!row) return res.status(404).json({ error: 'Not found' })
+  if (!row || !ownCompany(req, row.company_id)) return res.status(404).json({ error: 'Not found' })
   res.json(row)
 })
 
 app.post('/api/users', async (req, res) => {
-  const { name, email, password, role, role_id, company_id, is_active, phone, department, job_title, commission_rate } = req.body
+  const { name, email, password, role, role_id, is_active, phone, department, job_title, commission_rate } = req.body
   if (!name || !email || !password) return res.status(400).json({ error: 'name, email, password required' })
+  if (!await hasPerm(req, 'users_manage')) return res.status(403).json({ error: 'Not allowed' })
+  const company_id = req.auth.isSuper ? req.body.company_id : req.auth.companyId
+  if (!req.auth.isSuper && (role === 'superadmin' || !company_id)) return res.status(403).json({ error: 'Not allowed' })
   const hash = await bcrypt.hash(password, 10)
   const rate = Math.min(Math.max(parseFloat(commission_rate) || 0, 0), 100)
   // a chosen role sets the permissions; the legacy type (admin / manager / operator) follows from it
@@ -312,6 +387,10 @@ app.post('/api/users', async (req, res) => {
       'INSERT INTO users (name,email,password,role,role_id,company_id,is_active,phone,department,job_title,commission_rate) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       [name, email, hash, type, rid, company_id||null, is_active===false ? 0 : 1,
        phone||null, department||null, job_title||null, rate])
+    if (company_id) {
+      if (Array.isArray(req.body.branch_ids)) await setUserBranches(r.insertId, company_id, req.body.branch_ids, req.body.default_branch_id)
+      else await assignUsersWithoutBranch(company_id)              // new staff start in the main branch
+    }
     const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [r.insertId])
     res.status(201).json(row)
   } catch(e) {
@@ -324,7 +403,13 @@ app.patch('/api/users/:id', async (req, res) => {
   const { name, email, password, role, role_id, company_id, is_active, phone, department, job_title, commission_rate } = req.body
   const updates = {}
   const [[cur]] = await pool.query('SELECT id, role, company_id, is_active FROM users WHERE id=?', [req.params.id])
-  if (!cur) return res.status(404).json({ error: 'Not found' })
+  if (!cur || !ownCompany(req, cur.company_id)) return res.status(404).json({ error: 'Not found' })
+  if (!req.auth.isSuper) {
+    if (!await hasPerm(req, 'users_manage')) return res.status(403).json({ error: 'Not allowed' })
+    // the ERP's user form sends its own company id; anything else would move the user to another company
+    if (cur.role === 'superadmin' || role === 'superadmin' || (company_id != null && Number(company_id) !== Number(req.auth.companyId)))
+      return res.status(403).json({ error: 'Not allowed' })
+  }
   if (commission_rate !== undefined) updates.commission_rate = Math.min(Math.max(parseFloat(commission_rate) || 0, 0), 100)
   if (name !== undefined)       updates.name       = name
   if (email !== undefined)      updates.email      = email
@@ -339,23 +424,32 @@ app.patch('/api/users/:id', async (req, res) => {
   // the company must always keep one active admin, or nobody could manage users again
   if (cur.role === 'admin' && cur.is_active && ((updates.role && updates.role !== 'admin') || (is_active !== undefined && !is_active)) && await lastAdminGuard(cur.company_id, cur.id))
     return res.status(409).json({ error: 'Keep at least one active Admin. Make someone else an Admin first.' })
-  if (company_id !== undefined) updates.company_id = company_id || null
+  if (company_id !== undefined && req.auth.isSuper) updates.company_id = company_id || null
   if (is_active !== undefined)  updates.is_active  = is_active ? 1 : 0
   if (phone !== undefined)      updates.phone      = phone || null
   if (department !== undefined) updates.department = department || null
   if (job_title !== undefined)  updates.job_title  = job_title || null
   if (password) updates.password = await bcrypt.hash(password, 10)
-  if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' })
+  const branchChange = Array.isArray(req.body.branch_ids) && cur.company_id
+  if (!Object.keys(updates).length && !branchChange) return res.status(400).json({ error: 'Nothing to update' })
+  if (branchChange) await setUserBranches(cur.id, cur.company_id, req.body.branch_ids, req.body.default_branch_id)
+  if (!Object.keys(updates).length) { const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [req.params.id]); return res.json(row) }
   const fields = Object.keys(updates).map(k => `${k}=?`).join(',')
-  await pool.query(`UPDATE users SET ${fields} WHERE id=?`, [...Object.values(updates), req.params.id])
+  // a new password or deactivation signs the person out everywhere
+  const endSessions = !!password || updates.is_active === 0 || updates.company_id !== undefined
+  await pool.query(`UPDATE users SET ${fields}${endSessions ? ', session_version=session_version+1' : ''} WHERE id=?`, [...Object.values(updates), req.params.id])
   const [[row]] = await pool.query(USER_SELECT + ' WHERE u.id=?', [req.params.id])
   res.json(row)
 })
 
 app.delete('/api/users/:id', async (req, res) => {
   const [[cur]] = await pool.query('SELECT id, role, company_id, is_active FROM users WHERE id=?', [req.params.id])
+  if (!cur || !ownCompany(req, cur.company_id)) return res.status(404).json({ error: 'Not found' })
+  if (!req.auth.isSuper && (cur.role === 'superadmin' || !await hasPerm(req, 'users_manage'))) return res.status(403).json({ error: 'Not allowed' })
+  if (cur.id === req.auth.userId) return res.status(400).json({ error: 'You cannot delete your own account' })
   if (cur && cur.role === 'admin' && cur.is_active && await lastAdminGuard(cur.company_id, cur.id))
     return res.status(409).json({ error: 'Keep at least one active Admin. Make someone else an Admin first.' })
+  await pool.query('DELETE FROM user_branches WHERE user_id=?', [req.params.id])
   await pool.query('DELETE FROM users WHERE id=?', [req.params.id])
   res.json({ ok: true })
 })
@@ -370,7 +464,12 @@ app.get('/api/audit', async (req, res) => {
 })
 
 app.post('/api/audit', async (req, res) => {
-  const { user_id, company_id, action, target, ip_address, result, meta } = req.body
+  const { action, target, result, meta } = req.body
+  if (!action) return res.status(400).json({ error: 'action required' })
+  // who and which company come from the session, not from the request
+  const user_id = req.auth.userId
+  const company_id = req.auth.isSuper ? (req.body.company_id || null) : req.auth.companyId
+  const ip_address = req.ip
   await pool.query(
     'INSERT INTO audit_logs (user_id,company_id,action,target,ip_address,result,meta) VALUES (?,?,?,?,?,?,?)',
     [user_id||null, company_id||null, action, target||null, ip_address||null, result||'success', JSON.stringify(meta||{})])
@@ -383,13 +482,13 @@ app.post('/api/audit', async (req, res) => {
 
 // ─── CUSTOMERS ─────────────────────────────────────────────
 // every customer column except the (large) photo itself; the photo is fetched from /customers/:id/photo
-const CUSTOMER_COLS = `id, company_id, name, phone, email, nationality, id_type, id_number, DATE_FORMAT(id_expiry,'%Y-%m-%d') AS id_expiry, emirate, customer_type, trn, notes,
+const CUSTOMER_COLS = `id, company_id, branch_id, name, phone, email, nationality, id_type, id_number, DATE_FORMAT(id_expiry,'%Y-%m-%d') AS id_expiry, emirate, customer_type, trn, notes,
   created_at, photo_version, (photo IS NOT NULL) AS has_photo`
 const asCustomer = r => r && { ...r, has_photo: !!r.has_photo }
 
 app.get('/api/:cid/customers', async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT ${CUSTOMER_COLS} FROM customers WHERE company_id=? ORDER BY name`, [req.params.cid])
+    `SELECT ${CUSTOMER_COLS} FROM customers WHERE company_id=?${cbsql(req, 'branch_id')} ORDER BY name`, [req.params.cid])
   res.json(rows.map(asCustomer))
 })
 
@@ -399,21 +498,21 @@ app.put('/api/:cid/customers/:id/photo', async (req, res) => {
   const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(photo)
   if (!m) return res.status(400).json({ error: 'Send a JPEG, PNG or WebP image' })
   if (Buffer.from(m[2], 'base64').length > 600 * 1024) return res.status(413).json({ error: 'Picture is too large (max 600 KB)' })
-  const [r] = await pool.query('UPDATE customers SET photo=?, photo_version=photo_version+1 WHERE id=? AND company_id=?', [photo, req.params.id, req.params.cid])
+  const [r] = await pool.query(`UPDATE customers SET photo=?, photo_version=photo_version+1 WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [photo, req.params.id, req.params.cid])
   if (!r.affectedRows) return res.status(404).json({ error: 'Customer not found' })
   const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=?`, [req.params.id])
   res.json(asCustomer(row))
 })
 
 app.delete('/api/:cid/customers/:id/photo', async (req, res) => {
-  await pool.query('UPDATE customers SET photo=NULL, photo_version=photo_version+1 WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
-  const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=? AND company_id=?`, [req.params.id, req.params.cid])
+  await pool.query(`UPDATE customers SET photo=NULL, photo_version=photo_version+1 WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
   if (!row) return res.status(404).json({ error: 'Customer not found' })
   res.json(asCustomer(row))
 })
 
 app.get('/api/:cid/customers/:id/photo', async (req, res) => {
-  const [[row]] = await pool.query('SELECT photo FROM customers WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
+  const [[row]] = await pool.query(`SELECT photo FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
   const m = row && row.photo && /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(row.photo)
   if (!m) return res.status(404).end()
   res.set({ 'Content-Type': m[1], 'Cache-Control': 'private, max-age=31536000, immutable' })   // the ?v=photo_version in the URL busts the cache
@@ -423,9 +522,11 @@ app.get('/api/:cid/customers/:id/photo', async (req, res) => {
 app.post('/api/:cid/customers', async (req, res) => {
   const { name, phone, email, nationality, id_type, id_number, id_expiry, emirate, customer_type, trn, notes, user_id } = req.body
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'Customer name is required' })
+  // per-branch customers belong to the branch that added them; otherwise every branch shares them
+  const branchId = req.auth.branchConfig?.customers === 'branch' ? await writeBranchId(req, req.params.cid) : null
   const [r] = await pool.query(
-    'INSERT INTO customers (company_id,name,phone,email,nationality,id_type,id_number,id_expiry,emirate,customer_type,trn,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-    [req.params.cid, name, phone||null, email||null, nationality||null, id_type||'emirates_id', cleanNumber(id_number), cleanDate(id_expiry), emirate||'Dubai', customer_type||'individual', trn||null, notes||null])
+    'INSERT INTO customers (company_id,branch_id,name,phone,email,nationality,id_type,id_number,id_expiry,emirate,customer_type,trn,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [req.params.cid, branchId, name, phone||null, email||null, nationality||null, id_type||'emirates_id', cleanNumber(id_number), cleanDate(id_expiry), emirate||'Dubai', customer_type||'individual', trn||null, notes||null])
   await syncIdDocument(req.params.cid, r.insertId, user_id)       // an ID expiry also becomes a tracked document (renewals, reminders)
   const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=?`, [r.insertId])
   res.status(201).json(asCustomer(row))
@@ -434,12 +535,55 @@ app.post('/api/:cid/customers', async (req, res) => {
 // ─── SERVICES ──────────────────────────────────────────────
 app.get('/api/:cid/services', async (req, res) => {
   const all = req.query.all === '1'
-  const [rows] = await pool.query(
-    all
-      ? 'SELECT * FROM services WHERE company_id=? ORDER BY category,name'
-      : 'SELECT * FROM services WHERE company_id=? AND is_active=1 ORDER BY category,name',
-    [req.params.cid])
+  const perBranch = req.auth.branchConfig?.pricing === 'branch'
+  const branchId = req.auth.branchId
+  let rows
+  if (perBranch && branchId && !all) {
+    // the price list for the branch being worked in: its own price where it has one, and without services it does not offer
+    ;[rows] = await pool.query(
+      `SELECT s.*, s.unit_price AS base_price, s.gov_fee AS base_gov_fee,
+              COALESCE(p.unit_price, s.unit_price) AS unit_price, COALESCE(p.gov_fee, s.gov_fee) AS gov_fee, (p.unit_price IS NOT NULL) AS branch_price
+       FROM services s LEFT JOIN service_branch_prices p ON p.service_id=s.id AND p.branch_id=?
+       WHERE s.company_id=? AND s.is_active=1 AND COALESCE(p.is_active,1)=1 ORDER BY s.category, s.name`, [branchId, req.params.cid])
+  } else {
+    ;[rows] = await pool.query(
+      all ? 'SELECT * FROM services WHERE company_id=? ORDER BY category,name'
+          : 'SELECT * FROM services WHERE company_id=? AND is_active=1 ORDER BY category,name', [req.params.cid])
+    if (perBranch && all && rows.length) {
+      // Settings: every branch's own prices, to edit
+      const [ov] = await pool.query('SELECT * FROM service_branch_prices WHERE service_id IN (?)', [rows.map(r => r.id)])
+      const by = new Map(); ov.forEach(o => { if (!by.has(o.service_id)) by.set(o.service_id, []); by.get(o.service_id).push(o) })
+      rows = rows.map(r => ({ ...r, branch_prices: by.get(r.id) || [] }))
+    }
+  }
   res.json(rows)
+})
+
+// A service's own price in each branch (empty = the normal price; is_active 0 = not offered there)
+app.put('/api/:cid/services/:id/branch-prices', async (req, res) => {
+  if (!await hasPerm(req, 'services_edit')) return res.status(403).json({ error: 'Not allowed' })
+  const [[svc]] = await pool.query('SELECT id, unit_price, gov_fee FROM services WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
+  if (!svc) return res.status(404).json({ error: 'Service not found' })
+  const list = Array.isArray(req.body?.prices) ? req.body.prices : []
+  const [branches] = await pool.query('SELECT id, name FROM branches WHERE company_id=?', [req.params.cid])
+  const known = new Map(branches.map(b => [b.id, b.name]))
+  const money = v => v === '' || v == null ? null : Math.round(parseFloat(v) * 100) / 100
+  const rows = []
+  for (const it of list) {
+    const bid = Number(it.branch_id)
+    if (!known.has(bid)) continue
+    const price = money(it.unit_price), gov = money(it.gov_fee)
+    if ((price != null && !(price >= 0)) || (gov != null && !(gov >= 0))) return res.status(400).json({ error: `Check the prices for ${known.get(bid)}` })
+    if ((gov ?? parseFloat(svc.gov_fee)) > (price ?? parseFloat(svc.unit_price)))
+      return res.status(400).json({ error: `Government fee cannot be more than the price (${known.get(bid)})` })
+    const active = it.is_active === false || it.is_active === 0 ? 0 : 1
+    if (price == null && gov == null && active) continue      // nothing special for this branch
+    rows.push([svc.id, bid, price, gov, active])
+  }
+  await pool.query('DELETE FROM service_branch_prices WHERE service_id=?', [svc.id])
+  if (rows.length) await pool.query('INSERT INTO service_branch_prices (service_id, branch_id, unit_price, gov_fee, is_active) VALUES ?', [rows])
+  const [saved] = await pool.query('SELECT * FROM service_branch_prices WHERE service_id=?', [svc.id])
+  res.json(saved)
 })
 
 app.post('/api/:cid/services', async (req, res) => {
@@ -475,7 +619,8 @@ app.patch('/api/:cid/services/:id', async (req, res) => {
 app.delete('/api/:cid/services/:id', async (req, res) => {
   const hard = req.query.hard === '1'
   if (hard) {
-    await pool.query('DELETE FROM services WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
+    const [d] = await pool.query('DELETE FROM services WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
+    if (d.affectedRows) await pool.query('DELETE FROM service_branch_prices WHERE service_id=?', [req.params.id])
   } else {
     await pool.query('UPDATE services SET is_active=0 WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
   }
@@ -486,6 +631,8 @@ app.delete('/api/:cid/services/:id', async (req, res) => {
 // Copies all active services from :cid to every other active company.
 // Skips any service whose name already exists in the target company (case-insensitive).
 app.post('/api/:cid/services/migrate-to-all', async (req, res) => {
+  // writes into every other company, so it is a platform (Super Admin) action
+  if (!req.auth.isSuper) return res.status(403).json({ error: 'Only the platform Super Admin can copy services to all companies' })
   try {
     const srcCid = parseInt(req.params.cid)
     // Get source services
@@ -534,7 +681,8 @@ app.patch('/api/:cid/customers/:id', async (req, res) => {
   if (updates.id_number !== undefined) updates.id_number = cleanNumber(updates.id_number)
   if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' })
   const fields = Object.keys(updates).map(k => `${k}=?`).join(',')
-  await pool.query(`UPDATE customers SET ${fields} WHERE id=? AND company_id=?`, [...Object.values(updates), req.params.id, req.params.cid])
+  const [u] = await pool.query(`UPDATE customers SET ${fields} WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [...Object.values(updates), req.params.id, req.params.cid])
+  if (!u.affectedRows) { const [[seen]] = await pool.query(`SELECT id FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid]); if (!seen) return res.status(404).json({ error: 'Customer not found' }) }
   if (['id_type', 'id_number', 'id_expiry'].some(k => updates[k] !== undefined)) await syncIdDocument(req.params.cid, req.params.id, req.body.user_id)
   const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=?`, [req.params.id])
   res.json(asCustomer(row))
@@ -542,7 +690,7 @@ app.patch('/api/:cid/customers/:id', async (req, res) => {
 
 app.delete('/api/:cid/customers/:id', async (req, res) => {
   try {
-    await pool.query('DELETE FROM customers WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
+    await pool.query(`DELETE FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
     res.json({ ok: true })
   } catch (e) {
     if (e.code === 'ER_ROW_IS_REFERENCED_2' || e.errno === 1451)
@@ -558,8 +706,8 @@ async function writeAudit(conn, req, action, target, meta, userId) {
   let uid = null
   if (userId) { const [[u]] = await conn.query('SELECT id FROM users WHERE id=?', [userId]); uid = u ? u.id : null }
   await conn.query(
-    'INSERT INTO audit_logs (user_id,company_id,action,target,ip_address,result,meta) VALUES (?,?,?,?,?,?,?)',
-    [uid, req.params.cid, action, String(target).slice(0, 200), String(req.ip || '').slice(0, 45), 'success', JSON.stringify(meta)])
+    'INSERT INTO audit_logs (user_id,company_id,branch_id,action,target,ip_address,result,meta) VALUES (?,?,?,?,?,?,?,?)',
+    [uid, req.params.cid, req.auth?.branchId || null, action, String(target).slice(0, 200), String(req.ip || '').slice(0, 45), 'success', JSON.stringify(meta)])
 }
 
 app.get('/api/:cid/documents', async (req, res) => {
@@ -567,7 +715,7 @@ app.get('/api/:cid/documents', async (req, res) => {
     `SELECT d.id, d.name, d.file_path AS file_name, d.file_size, d.mime_type, d.customer_id, d.doc_number,
             DATE_FORMAT(d.expires_at,'%Y-%m-%d') AS expires_at, d.created_at, c.name AS customer_name
      FROM documents d LEFT JOIN customers c ON d.customer_id=c.id
-     WHERE d.company_id=? ORDER BY d.created_at DESC, d.id DESC`, [req.params.cid])
+     WHERE d.company_id=?${cbsql(req, 'c.branch_id')} ORDER BY d.created_at DESC, d.id DESC`, [req.params.cid])
   res.json(rows)
 })
 
@@ -575,14 +723,15 @@ app.post('/api/:cid/documents', async (req, res) => {
   const { customer_id, name, file_name, file_size, mime_type, user_id } = req.body
   const expires_at = cleanDate(req.body.expires_at), doc_number = cleanNumber(req.body.doc_number)
   if (!customer_id || !name) return res.status(400).json({ error: 'customer_id and name required' })
-  const [[cust]] = await pool.query('SELECT id,name FROM customers WHERE id=? AND company_id=?', [customer_id, req.params.cid])
+  const [[cust]] = await pool.query(`SELECT id,name FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [customer_id, req.params.cid])
   if (!cust) return res.status(404).json({ error: 'Customer not found' })
+  const branchId = await writeBranchId(req, req.params.cid)
   const conn = await pool.getConnection()
   try {
     await conn.beginTransaction()
     const [r] = await conn.query(
-      'INSERT INTO documents (company_id,customer_id,name,file_path,file_size,mime_type,expires_at,doc_number,uploaded_by) VALUES (?,?,?,?,?,?,?,?,?)',
-      [req.params.cid, customer_id, name, file_name || '', file_size || null, mime_type || null, expires_at, doc_number, user_id || null])
+      'INSERT INTO documents (company_id,branch_id,customer_id,name,file_path,file_size,mime_type,expires_at,doc_number,uploaded_by) VALUES (?,?,?,?,?,?,?,?,?,?)',
+      [req.params.cid, branchId, customer_id, name, file_name || '', file_size || null, mime_type || null, expires_at, doc_number, user_id || null])
     await writeAudit(conn, req, 'document.upload', `${name} — ${cust.name}`,
       { document_id: r.insertId, name, customer_id: cust.id, customer: cust.name, file_name: file_name || null, expires_at, doc_number }, user_id)
     await conn.commit()
@@ -596,7 +745,7 @@ app.delete('/api/:cid/documents/:id', async (req, res) => {
   const { user_id, user_name, reason } = req.body || {}
   const [[doc]] = await pool.query(
     `SELECT d.*, DATE_FORMAT(d.expires_at,'%Y-%m-%d') AS exp, c.name AS customer_name
-     FROM documents d LEFT JOIN customers c ON d.customer_id=c.id WHERE d.id=? AND d.company_id=?`, [req.params.id, req.params.cid])
+     FROM documents d LEFT JOIN customers c ON d.customer_id=c.id WHERE d.id=? AND d.company_id=?${cbsql(req, 'c.branch_id')}`, [req.params.id, req.params.cid])
   if (!doc) return res.status(404).json({ error: 'Document not found' })
   const conn = await pool.getConnection()
   try {
@@ -619,7 +768,7 @@ app.get('/api/:cid/documents-deleted', async (req, res) => {
   const [rows] = await pool.query(
     `SELECT a.id, a.target, a.meta, a.created_at, u.name AS user_name
      FROM audit_logs a LEFT JOIN users u ON a.user_id=u.id
-     WHERE a.company_id=? AND a.action='document.delete' ORDER BY a.created_at DESC, a.id DESC LIMIT 200`, [req.params.cid])
+     WHERE a.company_id=? AND a.action='document.delete'${cbsql(req, 'a.branch_id')} ORDER BY a.created_at DESC, a.id DESC LIMIT 200`, [req.params.cid])
   res.json(rows.map(r => ({ ...r, meta: typeof r.meta === 'string' ? JSON.parse(r.meta || '{}') : (r.meta || {}) })))
 })
 
@@ -628,7 +777,9 @@ app.get('/api/:cid/invoices', async (req, res) => {
   const { status, from, to, customer_id, limit = 50 } = req.query
   // dates returned as plain YYYY-MM-DD strings (a JS Date would shift the day through UTC)
   let sql  = `SELECT i.*, DATE_FORMAT(i.issue_date,'%Y-%m-%d') AS issue_date, DATE_FORMAT(i.supply_date,'%Y-%m-%d') AS supply_date,
-      c.name AS customer_full_name FROM invoices i LEFT JOIN customers c ON i.customer_id=c.id WHERE i.company_id=?`
+      c.name AS customer_full_name, b.name AS branch_name, b.code AS branch_code
+      FROM invoices i LEFT JOIN customers c ON i.customer_id=c.id LEFT JOIN branches b ON b.id=i.branch_id
+      WHERE i.company_id=?${bsql(req, 'i.branch_id')}`
   const params = [req.params.cid]
   if (status) { sql += ' AND i.status=?'; params.push(status) }
   if (customer_id) { sql += ' AND i.customer_id=?'; params.push(customer_id) }
@@ -644,7 +795,7 @@ app.get('/api/:cid/invoices', async (req, res) => {
 app.get('/api/:cid/reports/sales-by-service', async (req, res) => {
   const { from, to } = req.query
   const params = [req.params.cid]
-  let w = "i.company_id=? AND i.status='posted'"
+  let w = "i.company_id=? AND i.status='posted'" + bsql(req, 'i.branch_id')
   if (from) { w += ' AND i.issue_date>=?'; params.push(from) }
   if (to)   { w += ' AND i.issue_date<=?'; params.push(to) }
   const [rows] = await pool.query(
@@ -657,40 +808,32 @@ app.get('/api/:cid/reports/sales-by-service', async (req, res) => {
 app.get('/api/:cid/invoices/:id', async (req, res) => {
   const [[inv]] = await pool.query(
     `SELECT i.*, DATE_FORMAT(i.issue_date,'%Y-%m-%d') AS issue_date, DATE_FORMAT(i.supply_date,'%Y-%m-%d') AS supply_date
-       FROM invoices i WHERE i.id=? AND i.company_id=?`, [req.params.id, req.params.cid])
+       FROM invoices i WHERE i.id=? AND i.company_id=?${bsql(req, 'i.branch_id')}`, [req.params.id, req.params.cid])
   if (!inv) return res.status(404).json({ error: 'Not found' })
   const [lines] = await pool.query('SELECT * FROM invoice_lines WHERE invoice_id=?', [inv.id])
   res.json({ ...inv, lines })
 })
 
-// Next free INV-#### number (invoice_number is unique across all companies)
-async function nextInvoiceNumber(conn) {
-  const [[r]] = await conn.query(
-    "SELECT COALESCE(MAX(CAST(SUBSTRING(invoice_number,5) AS UNSIGNED)),100)+1 AS n FROM invoices WHERE invoice_number REGEXP '^INV-[0-9]+$'")
-  return 'INV-' + String(r.n).padStart(4, '0')
-}
-
 app.post('/api/:cid/invoices', async (req, res) => {
   const { type, customer_id, customer_name, customer_trn,
           issue_date, supply_date, subtotal, discount_amt, vat_amount, total,
-          payment_method, notes, lines, created_by, created_by_name } = req.body
-  let invoice_number = req.body.invoice_number
+          payment_method, notes, lines } = req.body
+  // the sale belongs to the branch being worked in, and is made by the signed-in person
+  let branchId
+  try { branchId = await writeBranchId(req, req.params.cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
+  const created_by = req.auth.userId, created_by_name = req.auth.name
   const conn = await pool.getConnection()
   try {
     for (let attempt = 0; attempt < 6; attempt++) {
       await conn.beginTransaction()
       try {
-        // use the requested number only if it is free; otherwise assign the next one
-        if (invoice_number) {
-          const [[dup]] = await conn.query('SELECT id FROM invoices WHERE invoice_number=?', [invoice_number])
-          if (dup) invoice_number = null
-        }
-        if (!invoice_number) invoice_number = await nextInvoiceNumber(conn)
+        // the number always comes from the series (per company or per branch); it stays locked until saved
+        const invoice_number = await nextDocNumber(conn, req.params.cid, branchId, 'invoice')
         const [r] = await conn.query(
-          `INSERT INTO invoices (company_id,invoice_number,type,customer_id,customer_name,customer_trn,
+          `INSERT INTO invoices (company_id,branch_id,invoice_number,type,customer_id,customer_name,customer_trn,
             issue_date,supply_date,subtotal,discount_amt,vat_amount,total,payment_method,notes,status,created_by,created_by_name)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?)`,
-          [req.params.cid, invoice_number, type||'tax_invoice', customer_id||null, customer_name||null,
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?)`,
+          [req.params.cid, branchId, invoice_number, type||'tax_invoice', customer_id||null, customer_name||null,
            customer_trn||null, issue_date, supply_date||issue_date,
            subtotal, discount_amt||0, vat_amount, total, payment_method||'cash', notes||null,
            created_by||null, created_by_name||null])
@@ -707,7 +850,7 @@ app.post('/api/:cid/invoices', async (req, res) => {
         return res.status(201).json(inv)
       } catch (e) {
         await conn.rollback()
-        if (e.code === 'ER_DUP_ENTRY' && attempt < 5) { invoice_number = null; continue }
+        if (e.code === 'ER_DUP_ENTRY' && attempt < 5) continue
         throw e
       }
     }
@@ -733,6 +876,8 @@ app.patch('/api/:cid/invoices/:id', async (req, res) => {
   if (total           !== undefined) { fields.push('total=?');           params.push(total) }
   if (notes           !== undefined) { fields.push('notes=?');           params.push(notes) }
   if (payment_method  !== undefined) { fields.push('payment_method=?');  params.push(payment_method) }
+  const [[mine]] = await pool.query(`SELECT id FROM invoices WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!mine) return res.status(404).json({ error: 'Not found' })
   const conn = await pool.getConnection()
   try {
     await conn.beginTransaction()
@@ -772,10 +917,11 @@ app.get('/api/:cid/invoices/stats/summary', async (req, res) => {
   const cid = req.params.cid
   // UAE date (UTC+4) regardless of the DB server's timezone
   const uae = "DATE(DATE_ADD(UTC_TIMESTAMP(), INTERVAL 4 HOUR))"
-  const [[today]]   = await pool.query(`SELECT COALESCE(SUM(total),0) AS amount, COUNT(*) AS count FROM invoices WHERE company_id=? AND issue_date=${uae} AND status='posted'`, [cid])
-  const [[month]]   = await pool.query(`SELECT COALESCE(SUM(total),0) AS amount FROM invoices WHERE company_id=? AND MONTH(issue_date)=MONTH(${uae}) AND YEAR(issue_date)=YEAR(${uae}) AND status='posted'`, [cid])
-  const [[vatMonth]]= await pool.query(`SELECT COALESCE(SUM(vat_amount),0) AS amount FROM invoices WHERE company_id=? AND MONTH(issue_date)=MONTH(${uae}) AND YEAR(issue_date)=YEAR(${uae}) AND status='posted'`, [cid])
-  const [[custCount]]= await pool.query(`SELECT COUNT(*) AS count FROM customers WHERE company_id=?`, [cid])
+  const b = bsql(req, 'branch_id')
+  const [[today]]   = await pool.query(`SELECT COALESCE(SUM(total),0) AS amount, COUNT(*) AS count FROM invoices WHERE company_id=?${b} AND issue_date=${uae} AND status='posted'`, [cid])
+  const [[month]]   = await pool.query(`SELECT COALESCE(SUM(total),0) AS amount FROM invoices WHERE company_id=?${b} AND MONTH(issue_date)=MONTH(${uae}) AND YEAR(issue_date)=YEAR(${uae}) AND status='posted'`, [cid])
+  const [[vatMonth]]= await pool.query(`SELECT COALESCE(SUM(vat_amount),0) AS amount FROM invoices WHERE company_id=?${b} AND MONTH(issue_date)=MONTH(${uae}) AND YEAR(issue_date)=YEAR(${uae}) AND status='posted'`, [cid])
+  const [[custCount]]= await pool.query(`SELECT COUNT(*) AS count FROM customers WHERE company_id=?${cbsql(req, 'branch_id')}`, [cid])
   res.json({
     todayAmount:   parseFloat(today.amount),
     todayCount:    today.count,
@@ -789,7 +935,7 @@ app.get('/api/:cid/invoices/stats/summary', async (req, res) => {
 app.get('/api/:cid/applications', async (req, res) => {
   const { status } = req.query
   let sql = `SELECT a.*, c.name AS customer_full_name FROM applications a
-             LEFT JOIN customers c ON a.customer_id=c.id WHERE a.company_id=?`
+             LEFT JOIN customers c ON a.customer_id=c.id WHERE a.company_id=?${bsql(req, 'a.branch_id')}`
   const params = [req.params.cid]
   if (status) { sql += ' AND a.status=?'; params.push(status) }
   sql += ' ORDER BY a.created_at DESC'
@@ -798,22 +944,18 @@ app.get('/api/:cid/applications', async (req, res) => {
 })
 
 app.post('/api/:cid/applications', async (req, res) => {
-  const { app_number, customer_id, customer_name, service_type, priority, govt_fee, service_fee, notes, assigned_to, expected_date } = req.body
-  // app_number is unique across ALL companies: use the requested one only if free, else the next free APP-####
-  const nextAppNumber = async () => {
-    const [[{ m }]] = await pool.query("SELECT COALESCE(MAX(CAST(SUBSTRING(app_number,5) AS UNSIGNED)),0) AS m FROM applications WHERE app_number REGEXP '^APP-[0-9]+$'")
-    return 'APP-' + String(Number(m) + 1).padStart(4, '0')
-  }
-  let ref = app_number
-  if (ref) { const [[dup]] = await pool.query('SELECT id FROM applications WHERE app_number=?', [ref]); if (dup) ref = null }
-  if (!ref) ref = await nextAppNumber()
+  const { customer_id, customer_name, service_type, priority, govt_fee, service_fee, notes, assigned_to, expected_date } = req.body
+  let branchId
+  try { branchId = await writeBranchId(req, req.params.cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
+  const nextAppNumber = () => nextDocNumber(pool, req.params.cid, branchId, 'application')
+  let ref = await nextAppNumber()
   let r
   for (let attempt = 0; ; attempt++) {
     try {
       ;[r] = await pool.query(
-        `INSERT INTO applications (company_id,app_number,customer_id,customer_name,service_type,priority,govt_fee,service_fee,notes,assigned_to,expected_date)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-        [req.params.cid, ref, customer_id||null, customer_name||null, service_type, priority||'normal', govt_fee||0, service_fee||0, notes||null, assigned_to||null, expected_date||null])
+        `INSERT INTO applications (company_id,branch_id,app_number,customer_id,customer_name,service_type,priority,govt_fee,service_fee,notes,assigned_to,expected_date)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [req.params.cid, branchId, ref, customer_id||null, customer_name||null, service_type, priority||'normal', govt_fee||0, service_fee||0, notes||null, assigned_to||null, expected_date||null])
       break
     } catch (e) {
       if (e.code === 'ER_DUP_ENTRY' && attempt < 5) { ref = await nextAppNumber(); continue }
@@ -826,7 +968,7 @@ app.post('/api/:cid/applications', async (req, res) => {
 
 app.patch('/api/:cid/applications/:id', async (req, res) => {
   const { status, note, changed_by, govt_ref, assigned_to, expected_date } = req.body
-  const [[old]] = await pool.query('SELECT status FROM applications WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
+  const [[old]] = await pool.query(`SELECT status FROM applications WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
   if (!old) return res.status(404).json({ error: 'Application not found' })
   await pool.query(
     `UPDATE applications SET status=COALESCE(?,status),
@@ -872,7 +1014,7 @@ app.post('/api/:cid/accounts', async (req, res) => {
 // Journal — with full lines
 app.get('/api/:cid/journal', async (req, res) => {
   const [entries] = await pool.query(
-    'SELECT * FROM journal_entries WHERE company_id=? ORDER BY entry_date DESC, id DESC LIMIT 100',
+    `SELECT * FROM journal_entries WHERE company_id=?${bsql(req, 'branch_id')} ORDER BY entry_date DESC, id DESC LIMIT 100`,
     [req.params.cid])
   if (!entries.length) return res.json([])
   const ids = entries.map(e => e.id)
@@ -891,6 +1033,8 @@ app.post('/api/:cid/journal', async (req, res) => {
   const totalDebit  = lines.reduce((s, l) => s + parseFloat(l.debit  || 0), 0)
   const totalCredit = lines.reduce((s, l) => s + parseFloat(l.credit || 0), 0)
   if (Math.abs(totalDebit - totalCredit) > 0.01) return res.status(400).json({ error: 'Debits must equal credits' })
+  let branchId
+  try { branchId = await writeBranchId(req, req.params.cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
   const conn = await pool.getConnection()
   try {
     await conn.beginTransaction()
@@ -898,8 +1042,8 @@ app.post('/api/:cid/journal', async (req, res) => {
       "SELECT CONCAT('JE-', LPAD(COALESCE(MAX(id),0)+1,4,'0')) AS jeNum FROM journal_entries WHERE company_id=?",
       [req.params.cid])
     const [r] = await conn.query(
-      'INSERT INTO journal_entries (company_id,je_number,description,entry_date,reference,status) VALUES (?,?,?,?,?,\'posted\')',
-      [req.params.cid, jeNum, description, entry_date, reference||null])
+      'INSERT INTO journal_entries (company_id,branch_id,je_number,description,entry_date,reference,status) VALUES (?,?,?,?,?,?,\'posted\')',
+      [req.params.cid, branchId, jeNum, description, entry_date, reference||null])
     const lineVals = lines.map(l => [r.insertId, l.account_id, l.description||null, parseFloat(l.debit||0), parseFloat(l.credit||0)])
     await conn.query('INSERT INTO journal_lines (je_id,account_id,description,debit,credit) VALUES ?', [lineVals])
     await conn.commit()
@@ -919,7 +1063,7 @@ app.post('/api/:cid/journal', async (req, res) => {
 // ─── EXPENSES ──────────────────────────────────────────────
 app.get('/api/:cid/expenses', async (req, res) => {
   const { from, to } = req.query
-  let sql = 'SELECT * FROM expenses WHERE company_id=?'
+  let sql = 'SELECT * FROM expenses WHERE company_id=?' + bsql(req, 'branch_id')
   const params = [req.params.cid]
   if (from) { sql += ' AND expense_date>=?'; params.push(from) }
   if (to)   { sql += ' AND expense_date<=?'; params.push(to) }
@@ -931,9 +1075,11 @@ app.get('/api/:cid/expenses', async (req, res) => {
 app.post('/api/:cid/expenses', async (req, res) => {
   const { expense_date, category, description, amount, vat_input, supplier, reference, account_id } = req.body
   if (!description || !amount) return res.status(400).json({ error: 'description and amount required' })
+  let branchId
+  try { branchId = await writeBranchId(req, req.params.cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
   const [r] = await pool.query(
-    'INSERT INTO expenses (company_id,expense_date,category,description,amount,vat_input,supplier,reference,account_id) VALUES (?,?,?,?,?,?,?,?,?)',
-    [req.params.cid, expense_date||new Date().toISOString().slice(0,10), category||'General',
+    'INSERT INTO expenses (company_id,branch_id,expense_date,category,description,amount,vat_input,supplier,reference,account_id) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    [req.params.cid, branchId, expense_date||new Date().toISOString().slice(0,10), category||'General',
      description, amount, vat_input||0, supplier||null, reference||null, account_id||null])
   await syncExpenseJournal(req.params.cid, r.insertId)
   const [[row]] = await pool.query('SELECT * FROM expenses WHERE id=?', [r.insertId])
@@ -945,6 +1091,8 @@ app.patch('/api/:cid/expenses/:id', async (req, res) => {
   const updates = {}
   allowed.forEach(k => { if (req.body[k] !== undefined) updates[k] = req.body[k] })
   if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' })
+  const [[mine]] = await pool.query(`SELECT id FROM expenses WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!mine) return res.status(404).json({ error: 'Not found' })
   const fields = Object.keys(updates).map(k => `${k}=?`).join(',')
   await pool.query(`UPDATE expenses SET ${fields} WHERE id=? AND company_id=?`, [...Object.values(updates), req.params.id, req.params.cid])
   await syncExpenseJournal(req.params.cid, req.params.id)
@@ -953,6 +1101,8 @@ app.patch('/api/:cid/expenses/:id', async (req, res) => {
 })
 
 app.delete('/api/:cid/expenses/:id', async (req, res) => {
+  const [[mine]] = await pool.query(`SELECT id FROM expenses WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!mine) return res.status(404).json({ error: 'Not found' })
   await removeExpenseJournal(req.params.cid, req.params.id)
   await pool.query('DELETE FROM expenses WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
   res.json({ ok: true })
@@ -961,14 +1111,15 @@ app.delete('/api/:cid/expenses/:id', async (req, res) => {
 // Accounting summary (AR, cash totals)
 app.get('/api/:cid/accounting/summary', async (req, res) => {
   const cid = req.params.cid
+  const b = bsql(req, 'branch_id')
   const [[ar]] = await pool.query(
-    "SELECT COALESCE(SUM(total),0) AS total FROM invoices WHERE company_id=? AND status='posted'", [cid])
+    `SELECT COALESCE(SUM(total),0) AS total FROM invoices WHERE company_id=?${b} AND status='posted'`, [cid])
   const [[paid]] = await pool.query(
-    "SELECT COALESCE(SUM(total),0) AS total FROM invoices WHERE company_id=? AND status='posted' AND payment_method IN ('cash','card','bank_transfer')", [cid])
+    `SELECT COALESCE(SUM(total),0) AS total FROM invoices WHERE company_id=?${b} AND status='posted' AND payment_method IN ('cash','card','bank_transfer')`, [cid])
   const [[expTotal]] = await pool.query(
-    'SELECT COALESCE(SUM(amount),0) AS total, COALESCE(SUM(vat_input),0) AS vat FROM expenses WHERE company_id=?', [cid])
+    `SELECT COALESCE(SUM(amount),0) AS total, COALESCE(SUM(vat_input),0) AS vat FROM expenses WHERE company_id=?${b}`, [cid])
   const [[vatOut]] = await pool.query(
-    "SELECT COALESCE(SUM(vat_amount),0) AS vat FROM invoices WHERE company_id=? AND status='posted'", [cid])
+    `SELECT COALESCE(SUM(vat_amount),0) AS vat FROM invoices WHERE company_id=?${b} AND status='posted'`, [cid])
   res.json({
     arTotal:    parseFloat(ar.total),
     paidTotal:  parseFloat(paid.total),
@@ -978,44 +1129,76 @@ app.get('/api/:cid/accounting/summary', async (req, res) => {
   })
 })
 
+// VAT by TRN: a branch with its own TRN files its own return; the others file under the company's TRN.
+app.get('/api/:cid/vat/by-trn', async (req, res) => {
+  const cid = req.params.cid
+  const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))
+  const now = new Date()
+  const from = isDate(req.query.from) ? req.query.from : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+  const to = isDate(req.query.to) ? req.query.to : now.toISOString().slice(0, 10)
+  const [[co]] = await pool.query('SELECT name, trn FROM companies WHERE id=?', [cid])
+  const [branches] = await pool.query(`SELECT id, name, code, trn, legal_name FROM branches WHERE company_id=?${bsql(req, 'id')}`, [cid])
+  const [sales] = await pool.query(
+    `SELECT branch_id, COUNT(*) AS n, COALESCE(SUM(subtotal),0) AS net, COALESCE(SUM(vat_amount),0) AS vat FROM invoices
+     WHERE company_id=?${bsql(req, 'branch_id')} AND status='posted' AND issue_date BETWEEN ? AND ? GROUP BY branch_id`, [cid, from, to])
+  const [buys] = await pool.query(
+    `SELECT branch_id, COALESCE(SUM(amount),0) AS net, COALESCE(SUM(vat_input),0) AS vat FROM expenses
+     WHERE company_id=?${bsql(req, 'branch_id')} AND expense_date BETWEEN ? AND ? GROUP BY branch_id`, [cid, from, to])
+  const groups = new Map()
+  const groupOf = b => {
+    const key = b && b.trn ? b.trn : (co.trn || 'company')
+    if (!groups.has(key)) groups.set(key, { trn: b && b.trn ? b.trn : (co.trn || null), name: b && b.trn ? (b.legal_name || `${co.name} – ${b.name}`) : co.name,
+      own_trn: !!(b && b.trn), branches: [], invoices: 0, sales_net: 0, output_vat: 0, purchases_net: 0, input_vat: 0 })
+    return groups.get(key)
+  }
+  const byId = new Map(branches.map(b => [b.id, b]))
+  for (const b of branches) groupOf(b).branches.push(b.code)
+  for (const s of sales) { const g = groupOf(byId.get(s.branch_id)); g.invoices += s.n; g.sales_net += +s.net; g.output_vat += +s.vat }
+  for (const e of buys) { const g = groupOf(byId.get(e.branch_id)); g.purchases_net += +e.net; g.input_vat += +e.vat }
+  const r2 = n => Math.round(n * 100) / 100
+  res.json({ from, to, groups: [...groups.values()].map(g => ({ ...g, sales_net: r2(g.sales_net), output_vat: r2(g.output_vat),
+    purchases_net: r2(g.purchases_net), input_vat: r2(g.input_vat), net_vat: r2(g.output_vat - g.input_vat) })) })
+})
+
 // ─── LEADS ─────────────────────────────────────────────────
 app.get('/api/:cid/leads', async (req, res) => {
   const [rows] = await pool.query(
-    'SELECT * FROM leads WHERE company_id=? ORDER BY created_at DESC', [req.params.cid])
+    `SELECT * FROM leads WHERE company_id=?${bsql(req, 'branch_id')} ORDER BY created_at DESC`, [req.params.cid])
   res.json(rows)
 })
 
 app.post('/api/:cid/leads', async (req, res) => {
   const { name, phone, email, company_name, source, notes } = req.body
   if (!name) return res.status(400).json({ error: 'Name required' })
+  const branchId = await writeBranchId(req, req.params.cid)
   const [r] = await pool.query(
-    'INSERT INTO leads (company_id,name,phone,email,company_name,source,notes) VALUES (?,?,?,?,?,?,?)',
-    [req.params.cid, name, phone||null, email||null, company_name||null, source||'walk_in', notes||null])
+    'INSERT INTO leads (company_id,branch_id,name,phone,email,company_name,source,notes) VALUES (?,?,?,?,?,?,?,?)',
+    [req.params.cid, branchId, name, phone||null, email||null, company_name||null, source||'walk_in', notes||null])
   res.status(201).json({ id: r.insertId })
 })
 
 app.patch('/api/:cid/leads/:id', async (req, res) => {
   const { name, phone, email, company_name, source, notes } = req.body
   await pool.query(
-    'UPDATE leads SET name=?,phone=?,email=?,company_name=?,source=?,notes=? WHERE id=? AND company_id=?',
+    `UPDATE leads SET name=?,phone=?,email=?,company_name=?,source=?,notes=? WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`,
     [name, phone||null, email||null, company_name||null, source||'walk_in', notes||null, req.params.id, req.params.cid])
   res.json({ ok: true })
 })
 
 app.delete('/api/:cid/leads/:id', async (req, res) => {
-  await pool.query('DELETE FROM leads WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
+  await pool.query(`DELETE FROM leads WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
   res.json({ ok: true })
 })
 
 // ─── QUOTATIONS ─────────────────────────────────────────────
 app.get('/api/:cid/quotations', async (req, res) => {
   const [rows] = await pool.query(
-    'SELECT * FROM quotations WHERE company_id=? ORDER BY created_at DESC', [req.params.cid])
+    `SELECT * FROM quotations WHERE company_id=?${bsql(req, 'branch_id')} ORDER BY created_at DESC`, [req.params.cid])
   res.json(rows)
 })
 
 app.get('/api/:cid/quotations/:id', async (req, res) => {
-  const [[q]] = await pool.query('SELECT * FROM quotations WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
+  const [[q]] = await pool.query(`SELECT * FROM quotations WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
   if (!q) return res.status(404).json({ error: 'Not found' })
   const [lines] = await pool.query('SELECT * FROM quotation_lines WHERE quotation_id=?', [q.id])
   res.json({ ...q, lines })
@@ -1040,13 +1223,9 @@ app.post('/api/:cid/quotations', async (req, res) => {
   const { lead_id, lead_name, lead_phone, lead_email, lead_company,
           issue_date, valid_until, notes, lines = [], discount_amt = 0, created_by, terms_text, status } = req.body
 
-  const year = new Date().getFullYear()
-  const nextQuoteNumber = async () => {
-    // quote_number is unique across ALL companies, so number from the global maximum
-    const [[{ m }]] = await pool.query(
-      'SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(quote_number,"-",-1) AS UNSIGNED)),0) AS m FROM quotations WHERE quote_number LIKE ?', [`QT-${year}-%`])
-    return `QT-${year}-${String(Number(m) + 1).padStart(4,'0')}`
-  }
+  let branchId
+  try { branchId = await writeBranchId(req, cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
+  const nextQuoteNumber = () => nextDocNumber(pool, cid, branchId, 'quotation')
   let quote_number = await nextQuoteNumber()
 
   const { subtotal, vat_amount, total, discount: disc } = quoteTotals(lines, discount_amt)
@@ -1055,10 +1234,10 @@ app.post('/api/:cid/quotations', async (req, res) => {
   for (let attempt = 0; ; attempt++) {
     try {
       ;[r] = await pool.query(
-        `INSERT INTO quotations (company_id,quote_number,lead_id,lead_name,lead_phone,lead_email,lead_company,
+        `INSERT INTO quotations (company_id,branch_id,quote_number,lead_id,lead_name,lead_phone,lead_email,lead_company,
           issue_date,valid_until,subtotal,discount_amt,vat_amount,total,notes,terms_text,status,created_by)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [cid, quote_number, lead_id||null, lead_name||null, lead_phone||null, lead_email||null, lead_company||null,
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [cid, branchId, quote_number, lead_id||null, lead_name||null, lead_phone||null, lead_email||null, lead_company||null,
          issue_date, valid_until||null, subtotal, disc, vat_amount, total, notes||null, terms_text||null,
          ['draft','sent'].includes(status) ? status : 'draft', created_by||null])
       break
@@ -1094,6 +1273,8 @@ app.patch('/api/:cid/quotations/:id', async (req, res) => {
   if (valid_until  !== undefined) { fields.push('valid_until=?');  vals.push(valid_until) }
   if (notes        !== undefined) { fields.push('notes=?');        vals.push(notes) }
   if (terms_text   !== undefined) { fields.push('terms_text=?');   vals.push(terms_text || null) }
+  const [[mine]] = await pool.query(`SELECT id FROM quotations WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!mine) return res.status(404).json({ error: 'Not found' })
 
   if (lines !== undefined) {
     const t = quoteTotals(lines, discount_amt)
@@ -1119,6 +1300,8 @@ app.patch('/api/:cid/quotations/:id', async (req, res) => {
 })
 
 app.delete('/api/:cid/quotations/:id', async (req, res) => {
+  const [[mine]] = await pool.query(`SELECT id FROM quotations WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!mine) return res.status(404).json({ error: 'Not found' })
   await pool.query('DELETE FROM quotation_lines WHERE quotation_id=?', [req.params.id])
   await pool.query('DELETE FROM quotations WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
   res.json({ ok: true })
@@ -1127,9 +1310,9 @@ app.delete('/api/:cid/quotations/:id', async (req, res) => {
 // ─── VAT / E-INVOICE ───────────────────────────────────────
 app.get('/api/:cid/einvoice/queue', async (req, res) => {
   const [rows] = await pool.query(`
-    SELECT q.*, i.invoice_number, i.total, i.customer_name
-    FROM einvoice_queue q JOIN invoices i ON q.invoice_id=i.id
-    WHERE q.company_id=? ORDER BY q.created_at DESC`, [req.params.cid])
+    SELECT q.*, i.invoice_number, i.total, i.customer_name, b.code AS branch_code, b.trn AS branch_trn
+    FROM einvoice_queue q JOIN invoices i ON q.invoice_id=i.id LEFT JOIN branches b ON b.id=i.branch_id
+    WHERE q.company_id=?${bsql(req, 'i.branch_id')} ORDER BY q.created_at DESC`, [req.params.cid])
   res.json(rows)
 })
 

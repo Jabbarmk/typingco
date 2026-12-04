@@ -26,12 +26,16 @@ export const PERMISSIONS = [
   ['Administration', 'settings',       'Company settings and invoice templates'],
   ['Administration', 'users_manage',   'Manage users and roles'],
   ['Administration', 'einvoice',       'E-Invoice'],
+  ['Branches',       'all_branches',   'Work in every branch and see all-branch totals'],
+  ['Branches',       'branches_manage','Add and edit branches and branch settings'],
 ].map(([group, id, label]) => ({ group, id, label }))
 
 const ALL = PERMISSIONS.map(p => p.id)
+// only an Admin-type role may hold these
+export const ADMIN_ONLY = ['users_manage', 'branches_manage']
 const DEFAULTS = [
   { name: 'Admin', base: 'admin', is_system: 1, description: 'Full access, including users and settings', permissions: ALL },
-  { name: 'Manager', base: 'manager', is_system: 1, description: 'Everything except managing users and roles', permissions: ALL.filter(p => p !== 'users_manage') },
+  { name: 'Manager', base: 'manager', is_system: 1, description: 'Everything except managing users and roles', permissions: ALL.filter(p => !ADMIN_ONLY.includes(p)) },
   { name: 'Operator', base: 'operator', is_system: 1, description: 'Front desk: sales, customers, applications and their own shift',
     permissions: ['pos', 'quotations', 'sales_view', 'customers_view', 'customers_edit', 'applications', 'documents_view', 'documents_edit', 'renewals', 'cash_own'] },
   { name: 'Accountant', base: 'operator', is_system: 0, description: 'Books and reports only: no selling, no settings',
@@ -60,7 +64,9 @@ export async function permissionsFor(userId) {
   let role
   if (u.role_id) [[role]] = await pool.query('SELECT * FROM roles WHERE id=? AND company_id=?', [u.role_id, u.company_id])
   if (!role) [[role]] = await pool.query('SELECT * FROM roles WHERE company_id=? AND name=?', [u.company_id, BASE_ROLE_NAME[u.role] || 'Operator'])
-  return { role_id: role ? role.id : null, role_name: role ? role.name : u.role, base: role ? role.base : u.role, permissions: role ? parse(role.permissions) : [] }
+  // the built-in Admin role always has every permission, including ones added in later versions
+  const perms = role && role.is_system && role.name === 'Admin' ? ALL : role ? parse(role.permissions) : []
+  return { role_id: role ? role.id : null, role_name: role ? role.name : u.role, base: role ? role.base : u.role, permissions: perms }
 }
 
 // Resolve a role id for a user being saved. Returns { role_id, base } or an error string.
@@ -74,6 +80,15 @@ export async function resolveRole(cid, roleId) {
 export async function lastAdminGuard(cid, exceptUserId) {
   const [[r]] = await pool.query("SELECT COUNT(*) AS n FROM users WHERE company_id=? AND role='admin' AND is_active=1 AND id<>?", [cid, exceptUserId])
   return r.n === 0
+}
+
+// changing roles is part of managing users
+async function canManage(req, res) {
+  if (req.auth?.isSuper) return true
+  const p = await permissionsFor(req.auth?.userId)
+  if (p && p.permissions.includes('users_manage')) return true
+  res.status(403).json({ error: 'Not allowed' })
+  return false
 }
 
 export function registerRoles(app) {
@@ -91,19 +106,21 @@ export function registerRoles(app) {
   })
 
   app.post('/api/:cid/roles', async (req, res) => {
+    if (!await canManage(req, res)) return
     const name = String(req.body?.name || '').trim().slice(0, 60)
     if (!name) return res.status(400).json({ error: 'Give the role a name' })
     await ensureRoles(req.params.cid)
     const base = req.body?.base === 'manager' ? 'manager' : 'operator'    // custom roles are never "admin"
     try {
       const [r] = await pool.query('INSERT INTO roles (company_id,name,description,base,permissions,is_system) VALUES (?,?,?,?,?,0)',
-        [req.params.cid, name, String(req.body?.description || '').slice(0, 200) || null, base, JSON.stringify(clean(req.body?.permissions).filter(p => p !== 'users_manage'))])
+        [req.params.cid, name, String(req.body?.description || '').slice(0, 200) || null, base, JSON.stringify(clean(req.body?.permissions).filter(p => !ADMIN_ONLY.includes(p)))])
       const [[row]] = await pool.query('SELECT * FROM roles WHERE id=?', [r.insertId])
       res.status(201).json(shape(row))
     } catch (e) { if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'A role with that name already exists' }); throw e }
   })
 
   app.patch('/api/:cid/roles/:id', async (req, res) => {
+    if (!await canManage(req, res)) return
     const [[role]] = await pool.query('SELECT * FROM roles WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
     if (!role) return res.status(404).json({ error: 'Role not found' })
     const upd = {}
@@ -112,7 +129,7 @@ export function registerRoles(app) {
     if (req.body?.permissions !== undefined) {
       if (role.name === 'Admin' && role.is_system) return res.status(400).json({ error: 'The Admin role always has every permission' })
       let perms = clean(req.body.permissions)
-      if (role.base !== 'admin') perms = perms.filter(p => p !== 'users_manage')      // only Admin can manage users
+      if (role.base !== 'admin') perms = perms.filter(p => !ADMIN_ONLY.includes(p))   // only Admin can manage users and branches
       upd.permissions = JSON.stringify(perms)
     }
     if (!Object.keys(upd).length) return res.status(400).json({ error: 'Nothing to change' })
@@ -124,6 +141,7 @@ export function registerRoles(app) {
   })
 
   app.delete('/api/:cid/roles/:id', async (req, res) => {
+    if (!await canManage(req, res)) return
     const [[role]] = await pool.query('SELECT * FROM roles WHERE id=? AND company_id=?', [req.params.id, req.params.cid])
     if (!role) return res.status(404).json({ error: 'Role not found' })
     if (role.is_system) return res.status(400).json({ error: 'Built-in roles cannot be deleted' })
@@ -135,7 +153,7 @@ export function registerRoles(app) {
 
   // the logged-in person's permissions (the browser hides what they may not use)
   app.get('/api/:cid/me/permissions', async (req, res) => {
-    const p = await permissionsFor(req.query.user_id)
+    const p = await permissionsFor(req.auth.userId)      // always the signed-in person, whatever the URL says
     if (!p) return res.status(404).json({ error: 'User not found' })
     res.json(p)
   })

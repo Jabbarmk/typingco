@@ -5772,7 +5772,7 @@ const INV_CSS = `
 .invtpl-bi .bx-row .lb{font-size:10.5px;color:#555}
 .invtpl-bi .bx-row .vl{font-size:12.5px;font-weight:600}
 .invtpl-bi .bi-items{margin-top:12px}
-.invtpl-bi .bi-items th{background:#eef2f7;background:color-mix(in srgb,var(--ac) 9%,#fff);-webkit-print-color-adjust:exact;print-color-adjust:exact;border:0;border-bottom:2px solid var(--ac);color:#222;text-transform:uppercase;font-size:10.5px;letter-spacing:.04em;padding:8px 8px}
+.invtpl-bi .bi-items th{background:var(--ac-soft,#eef2f7);-webkit-print-color-adjust:exact;print-color-adjust:exact;border:0;border-bottom:2px solid var(--ac);color:#222;text-transform:uppercase;font-size:10.5px;letter-spacing:.04em;padding:8px 8px}
 .invtpl-bi .bi-items th .ar{text-transform:none;color:#666}
 .invtpl-bi .bi-items td{border:0;border-bottom:1px solid #e6e9ee;padding:8px}
 .invtpl-bi .bi-items .lbl{color:#444;font-size:11.5px}
@@ -5831,11 +5831,14 @@ function buildInvoiceDoc(inv, set) {
   if (set.template === 'bilingual') {
     const row = (en, ar, v) => `<div class="bi-row"><div class="lb">${en} / <span class="ar">${ar}</span></div><div class="vl">${v}</div></div>`
     const coAr = cfg.company_ar || CO.name_ar
+    const acBi = /^#[0-9a-f]{6}$/i.test(cfg.accent) ? cfg.accent : '#1565d8'
+    // light tint worked out here: the PDF export (html2canvas) cannot read CSS color-mix()
+    const tint = (hex, k) => '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(hex.substr(i, 2), 16)) * k).toString(16).padStart(2, '0')).join('')
     const rowsTot = [['SUB TOTAL', 'المجموع الفرعي', gross]]
     if (+inv.discount > 0) rowsTot.push(['DISCOUNT', 'الخصم', -inv.discount])
     if (+inv.vat > 0) rowsTot.push(['VAT 5%', 'ضريبة القيمة المضافة', inv.vat])
     return `<style>${INV_CSS}</style>
-<div class="invtpl invtpl-bi" style="--ac:${/^#[0-9a-f]{6}$/i.test(cfg.accent) ? cfg.accent : '#1565d8'}">
+<div class="invtpl invtpl-bi" style="--ac:${acBi};--ac-soft:${tint(acBi, 0.09)}">
   <div class="bi-head">
     <div class="bi-logo">${logoImg || `<div class="bi-logo-ph">${e(CO.name)}</div>`}</div>
     <div class="bi-head-r">${addr ? addr + '<br>' : ''}${CO.phone ? '<b>Tel:</b> ' + e(CO.phone) + '<br>' : ''}${CO.trn ? '<b>TRN:</b> ' + e(CO.trn) : ''}</div>

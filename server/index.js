@@ -817,7 +817,7 @@ app.get('/api/:cid/invoices/:id', async (req, res) => {
 app.post('/api/:cid/invoices', async (req, res) => {
   const { type, customer_id, customer_name, customer_trn,
           issue_date, supply_date, subtotal, discount_amt, vat_amount, total,
-          payment_method, notes, lines } = req.body
+          payment_method, notes, lines, no_stamp } = req.body
   // the sale belongs to the branch being worked in, and is made by the signed-in person
   let branchId
   try { branchId = await writeBranchId(req, req.params.cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
@@ -831,15 +831,15 @@ app.post('/api/:cid/invoices', async (req, res) => {
         const invoice_number = await nextDocNumber(conn, req.params.cid, branchId, 'invoice')
         const [r] = await conn.query(
           `INSERT INTO invoices (company_id,branch_id,invoice_number,type,customer_id,customer_name,customer_trn,
-            issue_date,supply_date,subtotal,discount_amt,vat_amount,total,payment_method,notes,status,created_by,created_by_name)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?)`,
+            issue_date,supply_date,subtotal,discount_amt,vat_amount,total,payment_method,notes,status,created_by,created_by_name,no_stamp)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?,?)`,
           [req.params.cid, branchId, invoice_number, type||'tax_invoice', customer_id||null, customer_name||null,
            customer_trn||null, issue_date, supply_date||issue_date,
            subtotal, discount_amt||0, vat_amount, total, payment_method||'cash', notes||null,
-           created_by||null, created_by_name||null])
+           created_by||null, created_by_name||null, no_stamp ? 1 : 0])
         if (lines?.length) {
           const lineVals = lines.map(l => [r.insertId, l.service_id||null, l.description, l.quantity||1,
-            l.unit_price, l.vat_category||'S', l.vat_rate||0.05, l.line_amount, l.vat_amount||0])
+            l.unit_price, l.vat_category||'S', l.vat_rate ?? 0.05, l.line_amount, l.vat_amount||0])
           await conn.query(
             'INSERT INTO invoice_lines (invoice_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount) VALUES ?',
             [lineVals])

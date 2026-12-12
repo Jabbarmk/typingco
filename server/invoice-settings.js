@@ -8,6 +8,9 @@ const TEXT_FIELDS = {
   title_en: 120, title_ar: 120, address_ar: 250, phone_ar: 60, signatory: 120,
   note_en: 300, note_ar: 300, footer_promo: 250, footer_line: 300, stamp_text: 20,
   company_ar: 150,
+  // wording / labels
+  lbl_billed_to: 40, lbl_service_centre: 40, col_description: 40, col_qty: 40, col_unit: 40, col_net: 40,
+  col_vat: 40, col_gross: 40, lbl_subtotal: 60, lbl_total: 40, lbl_tax: 40, col_total: 40, lbl_pay_details: 60, pay_details: 600, thanks: 120, lbl_signed: 60, generated_en: 200, generated_ar: 200,
 }
 const BOOL_FIELDS = ['show_stamp', 'stamp_hide_credit']
 
@@ -53,6 +56,11 @@ export function registerInvoiceSettings(app) {
     if (b.config && typeof b.config === 'object') {
       const next = { ...config }
       for (const [k, max] of Object.entries(TEXT_FIELDS)) if (typeof b.config[k] === 'string') next[k] = b.config[k].slice(0, max)
+      for (const [nk, lo, hi] of [['stamp_size', 20, 150], ['stamp_x', -400, 400], ['stamp_y', -300, 300]]) {
+        const v = parseFloat(b.config[nk]); if (!isNaN(v)) next[nk] = Math.min(hi, Math.max(lo, v))
+      }
+      if (['left', 'center', 'right'].includes(b.config.sign_align)) next.sign_align = b.config.sign_align
+      for (const ck of ['accent', 'accent2']) if (typeof b.config[ck] === 'string' && /^#[0-9a-f]{6}$/i.test(b.config[ck])) next[ck] = b.config[ck]
       for (const k of BOOL_FIELDS) if (typeof b.config[k] === 'boolean') next[k] = b.config[k]
       config = next
     }

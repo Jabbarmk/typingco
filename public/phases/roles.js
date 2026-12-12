@@ -9,9 +9,9 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   const errMsg = e => { let m = (e && e.message) || 'Something went wrong'; try { m = JSON.parse(m).error || m } catch (_) {} return m }
 
-  const ALL = ['pos', 'quotations', 'sales_view', 'sales_edit', 'customers_view', 'customers_edit', 'customers_delete', 'applications', 'documents_view', 'documents_edit',
+  const ALL = ['pos', 'quotations', 'sales_view', 'sales_edit', 'sales_delete', 'customers_view', 'customers_edit', 'customers_delete', 'applications', 'documents_view', 'documents_edit',
     'documents_delete', 'renewals', 'services_edit', 'expenses', 'accounting', 'vat', 'reports', 'profit', 'cash_own', 'staff_report', 'settings', 'users_manage', 'einvoice', 'all_branches', 'branches_manage']
-  const ADMIN_ONLY = ['users_manage', 'branches_manage']
+  const ADMIN_ONLY = ['users_manage', 'branches_manage', 'sales_delete']
   // used only until the real list arrives from the server (or if it cannot be reached)
   const OPERATOR = ['pos', 'quotations', 'sales_view', 'customers_view', 'customers_edit', 'applications', 'documents_view', 'documents_edit', 'renewals', 'cash_own']
   const PAGE_PERM = {

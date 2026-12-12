@@ -303,6 +303,19 @@ async function seriesFor(db, cid, branchId) {
   return cfg.numbering === 'branch' || b.trn ? { seq: b.id, code: b.code + '-' } : { seq: 0, code: '' }
 }
 
+// The company's invoice number format (Settings → Sequences): prefix and how many digits, e.g. INV- + 4 → INV-0101
+export const NUMBER_DEFAULTS = { invoice: { prefix: 'INV-', digits: 4 } }
+export async function getNumberFormat(db, cid, type) {
+  const def = NUMBER_DEFAULTS[type]
+  if (!def) return null
+  let cfg = {}
+  try { const [[r]] = await (db || pool).query('SELECT number_config FROM companies WHERE id=?', [cid]); cfg = JSON.parse((r && r.number_config) || '{}') || {} } catch { cfg = {} }
+  const c = cfg[type] || {}
+  const prefix = typeof c.prefix === 'string' && /^[A-Za-z0-9\-\/]{0,12}$/.test(c.prefix) ? c.prefix : def.prefix
+  const digits = Number.isInteger(c.digits) && c.digits >= 1 && c.digits <= 8 ? c.digits : def.digits
+  return { prefix, digits }
+}
+
 // Next free number. Pass the transaction's connection so the series stays locked until the record is saved
 // (no gaps, no duplicates); without one, a short transaction of its own is used.
 export async function nextDocNumber(db, cid, branchId, type) {
@@ -312,8 +325,10 @@ export async function nextDocNumber(db, cid, branchId, type) {
   try {
     if (own) await conn.beginTransaction()
     const { seq, code } = await seriesFor(conn, cid, branchId)
-    const prefix = code + d.prefix()
-    const key = type + ':' + d.prefix()                    // a new quotation year starts a new series
+    const fmt = await getNumberFormat(conn, cid, type)
+    const base = fmt ? fmt.prefix : d.prefix(), digits = fmt ? fmt.digits : 4
+    const prefix = code + base
+    const key = type + ':' + base                          // a new quotation year (or a new invoice prefix) starts a new series
     let [[row]] = await conn.query('SELECT next_no FROM doc_sequences WHERE company_id=? AND branch_id=? AND doc_type=? FOR UPDATE', [cid, seq, key])
     if (!row) {
       // carry on from the highest number already used in this series
@@ -326,7 +341,7 @@ export async function nextDocNumber(db, cid, branchId, type) {
     }
     let n = Number(row.next_no), number
     for (let i = 0; i < 1000; i++, n++) {                  // skip numbers already taken (e.g. typed in by hand earlier)
-      number = prefix + String(n).padStart(4, '0')
+      number = prefix + String(n).padStart(digits, '0')
       const [[dup]] = await conn.query(`SELECT id FROM \`${d.table}\` WHERE company_id=? AND \`${d.col}\`=?`, [cid, number])
       if (!dup) break
     }

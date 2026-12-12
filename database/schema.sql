@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS companies (
   status          ENUM('trial','active','suspended','cancelled') DEFAULT 'trial',
   trial_ends_at   DATE,
   max_branches    INT           NULL,               -- override for this client; NULL = the plan's limit
+  number_config   TEXT          NULL,               -- JSON: invoice number format { invoice: { prefix, digits } }
   branch_config   TEXT          NULL,               -- JSON: customers / pricing / numbering shared or per branch (see server/branches.js)
   created_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
   updated_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -237,13 +238,18 @@ CREATE TABLE IF NOT EXISTS invoices (
   vat_amount      DECIMAL(12,2)  NOT NULL DEFAULT 0,
   total           DECIMAL(12,2)  NOT NULL DEFAULT 0,
   payment_method  ENUM('cash','card','bank_transfer','customer_credit') DEFAULT 'cash',
-  status          ENUM('draft','posted','void') DEFAULT 'posted',
+  status          ENUM('draft','posted','void','deleted') DEFAULT 'posted',
   einvoice_status ENUM('none','queued','submitted','cleared','failed') DEFAULT 'none',
   einvoice_uuid   VARCHAR(100),
   notes           TEXT,
   created_by      INT            NULL,                  -- staff member who made the sale
   created_by_name VARCHAR(100)   NULL,
   no_stamp        TINYINT(1)     NOT NULL DEFAULT 0,    -- 1 = print this invoice without the PAID stamp
+  deleted_at      DATETIME       NULL,                  -- set when an admin moves the invoice to Deleted (status='deleted')
+  deleted_by      INT            NULL,
+  deleted_by_name VARCHAR(100)   NULL,
+  delete_reason   VARCHAR(255)   NULL,
+  status_before_delete VARCHAR(10) NULL,                -- what a restore puts back
   created_at      TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (company_id)  REFERENCES companies(id),
   FOREIGN KEY (customer_id) REFERENCES customers(id),

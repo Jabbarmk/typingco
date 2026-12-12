@@ -11,7 +11,7 @@ import { syncIdDocument, syncCustomerFromDoc, cleanDate, cleanNumber } from './i
 import { registerRoles, resolveRole, lastAdminGuard } from './roles.js'
 import { authMiddleware, issueToken, setSessionCookie, clearSessionCookie, profileOf, loadSessionUser, hasPerm } from './auth.js'
 import { ensureBranches, registerBranches, assignUsersWithoutBranch, branchSessionInfo, setUserBranches,
-  bsql, cbsql, writeBranchId, sendBranchError, nextDocNumber, sellerIdentity } from './branches.js'
+  bsql, cbsql, writeBranchId, sendBranchError, nextDocNumber, sellerIdentity, getNumberFormat } from './branches.js'
 import { registerAccounting, ensureAccountingSchema, syncInvoiceJournal, syncExpenseJournal, removeExpenseJournal } from './accounting.js'
 
 dotenv.config()
@@ -781,11 +781,13 @@ app.get('/api/:cid/invoices', async (req, res) => {
       FROM invoices i LEFT JOIN customers c ON i.customer_id=c.id LEFT JOIN branches b ON b.id=i.branch_id
       WHERE i.company_id=?${bsql(req, 'i.branch_id')}`
   const params = [req.params.cid]
+  if (status === 'deleted' && !await hasPerm(req, 'sales_delete')) return res.status(403).json({ error: 'Not allowed' })
   if (status) { sql += ' AND i.status=?'; params.push(status) }
+  else sql += " AND i.status<>'deleted'"                // deleted invoices only show in the Deleted list
   if (customer_id) { sql += ' AND i.customer_id=?'; params.push(customer_id) }
   if (from)   { sql += ' AND i.issue_date>=?'; params.push(from) }
   if (to)     { sql += ' AND i.issue_date<=?'; params.push(to) }
-  sql += ' ORDER BY i.issue_date DESC, i.id DESC LIMIT ?'
+  sql += status === 'deleted' ? ' ORDER BY i.deleted_at DESC, i.id DESC LIMIT ?' : ' ORDER BY i.issue_date DESC, i.id DESC LIMIT ?'
   params.push(Math.min(parseInt(limit) || 50, 20000))
   const [rows] = await pool.query(sql, params)
   res.json(rows)
@@ -876,8 +878,9 @@ app.patch('/api/:cid/invoices/:id', async (req, res) => {
   if (total           !== undefined) { fields.push('total=?');           params.push(total) }
   if (notes           !== undefined) { fields.push('notes=?');           params.push(notes) }
   if (payment_method  !== undefined) { fields.push('payment_method=?');  params.push(payment_method) }
-  const [[mine]] = await pool.query(`SELECT id FROM invoices WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  const [[mine]] = await pool.query(`SELECT id, status FROM invoices WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
   if (!mine) return res.status(404).json({ error: 'Not found' })
+  if (mine.status === 'deleted') return res.status(409).json({ error: 'This invoice is deleted. Restore it first.' })
   const conn = await pool.getConnection()
   try {
     await conn.beginTransaction()
@@ -910,6 +913,75 @@ app.patch('/api/:cid/invoices/:id', async (req, res) => {
     await conn.rollback()
     res.status(500).json({ error: e.message })
   } finally { conn.release() }
+})
+
+// Delete (admin): the invoice moves to Deleted. It stays in the database, leaves every total, report and the
+// accounts, and can be restored. Invoices already sent to the e-invoice system cannot be deleted.
+async function invoiceAudit(req, inv, action, meta) {
+  try {
+    await pool.query('INSERT INTO audit_logs (user_id,company_id,branch_id,action,target,ip_address,result,meta) VALUES (?,?,?,?,?,?,?,?)',
+      [req.auth.userId || null, req.params.cid, inv.branch_id || null, action, inv.invoice_number, req.ip || null, 'success', JSON.stringify(meta || {})])
+  } catch (e) { console.error('invoice audit', e.message) }
+}
+app.delete('/api/:cid/invoices/:id', async (req, res) => {
+  if (!await hasPerm(req, 'sales_delete')) return res.status(403).json({ error: 'Only an Admin can delete invoices' })
+  const [[inv]] = await pool.query(`SELECT id, invoice_number, status, einvoice_status, branch_id FROM invoices WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!inv) return res.status(404).json({ error: 'Not found' })
+  if (inv.status === 'deleted') return res.status(409).json({ error: 'Already deleted' })
+  if (['submitted', 'cleared'].includes(inv.einvoice_status)) return res.status(409).json({ error: 'This invoice was sent as an e-invoice and cannot be deleted. Void it instead.' })
+  const reason = String((req.body && req.body.reason) || '').trim().slice(0, 255) || null
+  try {
+    await pool.query(
+      "UPDATE invoices SET status_before_delete=status, status='deleted', deleted_at=NOW(), deleted_by=?, deleted_by_name=?, delete_reason=? WHERE id=? AND company_id=?",
+      [req.auth.userId || null, req.auth.name || null, reason, inv.id, req.params.cid])
+    await pool.query("DELETE FROM einvoice_queue WHERE invoice_id=? AND status IN ('pending','failed')", [inv.id]).catch(() => {})
+    await syncInvoiceJournal(req.params.cid, inv.id)    // takes the sale out of the accounts
+    await invoiceAudit(req, inv, 'invoice.delete', { reason, previous_status: inv.status })
+    res.json({ ok: true })
+  } catch (e) { res.status(500).json({ error: e.message }) }
+})
+app.post('/api/:cid/invoices/:id/restore', async (req, res) => {
+  if (!await hasPerm(req, 'sales_delete')) return res.status(403).json({ error: 'Only an Admin can restore invoices' })
+  const [[inv]] = await pool.query(`SELECT id, invoice_number, status, status_before_delete, branch_id FROM invoices WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!inv) return res.status(404).json({ error: 'Not found' })
+  if (inv.status !== 'deleted') return res.status(409).json({ error: 'This invoice is not deleted' })
+  const back = ['posted', 'draft', 'void'].includes(inv.status_before_delete) ? inv.status_before_delete : 'posted'
+  try {
+    await pool.query('UPDATE invoices SET status=?, status_before_delete=NULL, deleted_at=NULL, deleted_by=NULL, deleted_by_name=NULL, delete_reason=NULL WHERE id=? AND company_id=?',
+      [back, inv.id, req.params.cid])
+    await syncInvoiceJournal(req.params.cid, inv.id)
+    await invoiceAudit(req, inv, 'invoice.restore', { status: back })
+    res.json({ ok: true, status: back })
+  } catch (e) { res.status(500).json({ error: e.message }) }
+})
+
+// Invoice number format (Settings → Sequences)
+app.get('/api/:cid/settings/numbering', async (req, res) => {
+  const cid = req.params.cid
+  const fmt = await getNumberFormat(pool, cid, 'invoice')
+  const [[s]] = await pool.query('SELECT next_no FROM doc_sequences WHERE company_id=? AND branch_id=0 AND doc_type=?', [cid, 'invoice:' + fmt.prefix])
+  const [[last]] = await pool.query("SELECT invoice_number FROM invoices WHERE company_id=? ORDER BY id DESC LIMIT 1", [cid])
+  res.json({ invoice: { ...fmt, next: s ? Number(s.next_no) : null, last: last ? last.invoice_number : null } })
+})
+app.put('/api/:cid/settings/numbering', async (req, res) => {
+  if (!await hasPerm(req, 'settings')) return res.status(403).json({ error: 'Not allowed' })
+  const cid = req.params.cid, b = (req.body && req.body.invoice) || {}
+  const prefix = String(b.prefix ?? '').trim()
+  if (!/^[A-Za-z0-9\-\/]{0,12}$/.test(prefix)) return res.status(400).json({ error: 'Prefix: up to 12 letters, numbers, - or /' })
+  const digits = parseInt(b.digits)
+  if (!(digits >= 1 && digits <= 8)) return res.status(400).json({ error: 'Digits must be between 1 and 8' })
+  const next = b.next === '' || b.next == null ? null : parseInt(b.next)
+  if (next !== null && !(next >= 1 && next <= 99999999)) return res.status(400).json({ error: 'Next number must be 1 or more' })
+  try {
+    const [[r]] = await pool.query('SELECT number_config FROM companies WHERE id=?', [cid])
+    let cfg = {}; try { cfg = JSON.parse((r && r.number_config) || '{}') || {} } catch { cfg = {} }
+    cfg.invoice = { prefix, digits }
+    await pool.query('UPDATE companies SET number_config=? WHERE id=?', [JSON.stringify(cfg), cid])
+    if (next !== null) await pool.query(
+      'INSERT INTO doc_sequences (company_id, branch_id, doc_type, next_no) VALUES (?,0,?,?) ON DUPLICATE KEY UPDATE next_no=VALUES(next_no)',
+      [cid, 'invoice:' + prefix, next])
+    res.json({ ok: true })
+  } catch (e) { res.status(500).json({ error: e.message }) }
 })
 
 // Invoice stats for ERP dashboard

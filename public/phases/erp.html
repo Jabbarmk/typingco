@@ -1250,8 +1250,13 @@ function doLogout() {
           <input type="date" value="2026-11-01" style="width:auto;font-size:12px;padding:6px 10px;">
           <input type="date" value="2026-11-09" style="width:auto;font-size:12px;padding:6px 10px;">
           <select style="width:auto;font-size:12px;padding:6px 10px;"><option>All Status</option><option>Paid</option><option>Partial</option><option>Unpaid</option><option>Draft</option></select>
+          <button class="btn btn-secondary btn-sm needs-sales_delete" id="sales-deleted-btn" onclick="toggleDeletedSales()">🗑 Deleted</button>
           <button class="btn btn-primary btn-sm" onclick="nav('pos',document.querySelectorAll('.nav-item')[1])">+ New Sale</button>
         </div>
+      </div>
+      <div id="sales-deleted-banner" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:10px;background:var(--red-light,#fdecec);color:var(--red,#c62828);font-size:12.5px;font-weight:600;">
+        Deleted invoices: not counted in sales, VAT or reports. Restore puts an invoice back as it was.
+        <button class="btn btn-secondary btn-xs" style="margin-left:8px;" onclick="toggleDeletedSales()">← Back to invoices</button>
       </div>
       <div class="card">
         <div class="tw">
@@ -1946,7 +1951,7 @@ function doLogout() {
         <button class="tab-btn active" onclick="switchTab('s-company',this)">Company</button>
         <button class="tab-btn" onclick="switchTab('s-services',this)">Services</button>
         <button class="tab-btn" onclick="switchTab('s-users',this)">Users &amp; Roles</button>
-        <button class="tab-btn" onclick="switchTab('s-sequences',this)">Sequences</button>
+        <button class="tab-btn" onclick="switchTab('s-sequences',this);loadNumbering()">Sequences</button>
         <button class="tab-btn" onclick="switchTab('s-appearance',this)">Appearance</button>
         <button class="tab-btn" onclick="switchTab('s-invtpl',this)">Invoice Template</button>
         <button class="tab-btn" onclick="switchTab('s-templates',this)">Templates</button>
@@ -2068,13 +2073,16 @@ function doLogout() {
       <!-- Sequences -->
       <div class="tab-panel" id="s-sequences">
         <div class="card card-body">
+          <div style="font-size:15px;font-weight:700;">Invoice number</div>
+          <div style="font-size:12px;color:var(--fg3);margin:2px 0 14px;">How new invoice numbers look and where they start. Invoices already made keep their numbers.</div>
           <div class="form-grid">
-            <div class="fg"><label>Invoice Prefix</label><input value="INV-"></div>
-            <div class="fg"><label>Application Prefix</label><input value="APP-"></div>
-            <div class="fg"><label>Credit Note Prefix</label><input value="CN-"></div>
-            <div class="fg"><label>Journal Prefix</label><input value="JE-"></div>
+            <div class="fg"><label>Prefix</label><input id="seq-prefix" maxlength="12" placeholder="INV-" oninput="seqPreview()"></div>
+            <div class="fg"><label>Digits</label><select id="seq-digits" onchange="seqPreview()" style="width:100%;"><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+            <div class="fg"><label>Next number</label><input id="seq-next" type="number" min="1" placeholder="e.g. 1001" oninput="seqPreview()"></div>
+            <div class="fg"><label>Next invoice will be</label><div id="seq-sample" style="font-family:'DM Mono',monospace;font-size:16px;font-weight:700;padding:9px 0;color:var(--accent);">—</div></div>
           </div>
-          <div style="margin-top:16px;"><button class="btn btn-primary" onclick="showToast('Sequences saved')">Save</button></div>
+          <div id="seq-info" style="font-size:11.5px;color:var(--fg3);margin-top:6px;"></div>
+          <div style="margin-top:16px;"><button class="btn btn-primary" onclick="saveNumbering()">Save</button></div>
         </div>
       </div>
 
@@ -7085,7 +7093,7 @@ function searchCustomers() {
 function renderSalesTable(invoices) {
   const tbody = document.getElementById('sales-tbody')
   if (!tbody) return
-  const statusMap = { posted:'b-green', draft:'b-gray', cancelled:'b-red', void:'b-red', partial:'b-amber' }
+  const statusMap = { posted:'b-green', draft:'b-gray', cancelled:'b-red', void:'b-red', partial:'b-amber', deleted:'b-red' }
   tbody.innerHTML = invoices.map(inv => {
     const date = new Date(inv.issue_date).toLocaleDateString('en-AE',{day:'2-digit',month:'short',year:'numeric'})
     const status = inv.status || 'posted'
@@ -7101,18 +7109,85 @@ function renderSalesTable(invoices) {
       <td><span class="badge ${statusMap[status]||'b-green'}">${status.charAt(0).toUpperCase()+status.slice(1)}</span></td>
       <td style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
         <button class="btn btn-secondary btn-xs" onclick="viewSavedInvoice(${inv.id})">View</button>
+        ${status === 'deleted' ? `<button class="btn btn-xs" style="background:var(--green-light);color:var(--green);border:1px solid var(--green);font-size:10px;padding:2px 7px;" onclick="restoreInvoice(${inv.id},'${dEsc(inv.invoice_number)}')">↺ Restore</button>
+          <span style="font-size:10px;color:var(--fg3);" title="${dEsc(inv.delete_reason || '')}">${inv.deleted_at ? 'deleted ' + new Date(String(inv.deleted_at).replace(' ', 'T')).toLocaleDateString('en-GB') : ''}${inv.deleted_by_name ? ' by ' + dEsc(inv.deleted_by_name) : ''}${inv.delete_reason ? ' · ' + dEsc(inv.delete_reason) : ''}</span>` : `
+        ${can('sales_delete') && !['submitted', 'cleared'].includes(inv.einvoice_status) ? `<button class="btn btn-xs" style="background:var(--red-light,#fdecec);color:var(--red,#c62828);border:1px solid var(--red,#c62828);font-size:10px;padding:2px 7px;" onclick="deleteInvoice(${inv.id},'${dEsc(inv.invoice_number)}')">🗑 Delete</button>` : ''}
         ${can('sales_edit') ? `<button class="btn btn-xs" style="background:var(--accent-light);color:var(--accent);border:1px solid var(--accent);font-size:10px;padding:2px 7px;" onclick="openEditInvoice(${inv.id})">Edit</button>` : ''}
         ${inv.einvoice_status && inv.einvoice_status !== 'none'
           ? `<span style="font-size:10px;padding:2px 7px;border-radius:10px;background:var(--green-light);color:var(--green);font-weight:600;">${inv.einvoice_status==='cleared'?'E-INV ✓':'E-INV '+inv.einvoice_status}</span>`
           : `<button class="btn btn-xs" style="background:var(--accent-light);color:var(--accent);border:1px solid var(--accent);font-size:10px;padding:2px 7px;" onclick="queueEInvoice(${inv.id},'${inv.invoice_number}')">⚡ E-Inv</button>`
-        }
+        }`}
       </td>
     </tr>`
   }).join('')
 }
 
+let _salesDeleted = false   // true while the Sales page shows the Deleted list
 async function refreshSales() {
-  try { renderSalesTable(await apiFetch(`/${CID}/invoices?limit=1000`)) } catch (e) { console.error('refreshSales', e) }
+  try {
+    const list = await apiFetch(`/${CID}/invoices?limit=1000${_salesDeleted ? '&status=deleted' : ''}`)
+    renderSalesTable(list)
+    const tb = document.getElementById('sales-tbody')
+    if (tb && !list.length) tb.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--fg3);">${_salesDeleted ? 'No deleted invoices' : 'No invoices yet'}</td></tr>`
+  } catch (e) { console.error('refreshSales', e) }
+}
+function toggleDeletedSales() {
+  _salesDeleted = !_salesDeleted
+  const b = document.getElementById('sales-deleted-banner'), btn = document.getElementById('sales-deleted-btn')
+  if (b) b.style.display = _salesDeleted ? 'block' : 'none'
+  if (btn) btn.textContent = _salesDeleted ? '← Invoices' : '🗑 Deleted'
+  refreshSales()
+}
+const apiErr = e => { let m = e.message; try { m = JSON.parse(m).error || m } catch (_) {} return m }
+async function deleteInvoice(id, num) {
+  const reason = prompt(`Delete invoice ${num}?\n\nIt moves to Deleted: it leaves sales, VAT and reports, and an admin can restore it.\n\nReason (optional):`, '')
+  if (reason === null) return
+  try {
+    await apiFetch(`/${CID}/invoices/${id}`, { method: 'DELETE', body: JSON.stringify({ reason }) })
+    delete invoiceStore[id]
+    showToast(`${num} moved to Deleted`)
+    refreshSales()
+  } catch (e) { showToast(apiErr(e), 'error') }
+}
+async function restoreInvoice(id, num) {
+  if (!confirm(`Restore invoice ${num}? It goes back into sales, VAT and reports.`)) return
+  try {
+    await apiFetch(`/${CID}/invoices/${id}/restore`, { method: 'POST' })
+    delete invoiceStore[id]
+    showToast(`${num} restored`)
+    refreshSales()
+  } catch (e) { showToast(apiErr(e), 'error') }
+}
+
+// ─── Settings → Sequences: invoice number format ──
+let _seqLoaded = null
+async function loadNumbering() {
+  try {
+    const r = (await apiFetch(`/${CID}/settings/numbering`)).invoice
+    _seqLoaded = r
+    document.getElementById('seq-prefix').value = r.prefix
+    document.getElementById('seq-digits').value = String(r.digits)
+    document.getElementById('seq-next').value = r.next || ''
+    document.getElementById('seq-info').textContent = (r.last ? 'Last invoice: ' + r.last + '. ' : '') +
+      'Leave "Next number" empty to carry on after the highest number used. If a number is already taken, the next free one is used.' +
+      ' A branch that numbers on its own puts its code in front (e.g. DXB-INV-0001) and keeps its own count.'
+    const ro = !can('settings')
+    ;['seq-prefix', 'seq-digits', 'seq-next'].forEach(id => { document.getElementById(id).disabled = ro })
+    seqPreview()
+  } catch (e) { showToast(apiErr(e), 'error') }
+}
+function seqPreview() {
+  const p = document.getElementById('seq-prefix').value.trim(), d = +document.getElementById('seq-digits').value || 4
+  const n = parseInt(document.getElementById('seq-next').value) || (_seqLoaded && _seqLoaded.next) || 1
+  document.getElementById('seq-sample').textContent = p + String(n).padStart(d, '0')
+}
+async function saveNumbering() {
+  const invoice = { prefix: document.getElementById('seq-prefix').value.trim(), digits: +document.getElementById('seq-digits').value, next: document.getElementById('seq-next').value }
+  try {
+    await apiFetch(`/${CID}/settings/numbering`, { method: 'PUT', body: JSON.stringify({ invoice }) })
+    showToast('Invoice numbering saved')
+    loadNumbering()
+  } catch (e) { showToast(apiErr(e), 'error') }
 }
 
 async function queueEInvoice(invId, invNum) {

@@ -439,7 +439,7 @@ export function registerAccounting(app) {
        AND MONTH(i.issue_date)=MONTH(CURDATE()) AND YEAR(i.issue_date)=YEAR(CURDATE())
        GROUP BY il.description ORDER BY amount DESC LIMIT 5`, [cid])
     const [recent] = await pool.query(
-      `SELECT id, invoice_number, customer_name, total, status, payment_method FROM invoices WHERE company_id=?${b} ORDER BY created_at DESC, id DESC LIMIT 5`, [cid])
+      `SELECT id, invoice_number, customer_name, total, status, payment_method FROM invoices WHERE company_id=?${b} AND status<>'deleted' ORDER BY created_at DESC, id DESC LIMIT 5`, [cid])
     const [apps] = await pool.query(
       `SELECT a.id, a.app_number, a.service_type, a.status, COALESCE(a.customer_name, c.name) AS customer_name
        FROM applications a LEFT JOIN customers c ON c.id=a.customer_id

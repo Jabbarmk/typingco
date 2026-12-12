@@ -7,6 +7,7 @@ export const PERMISSIONS = [
   ['Sales',          'quotations',     'Create and send quotations'],
   ['Sales',          'sales_view',     'See invoices'],
   ['Sales',          'sales_edit',     'Edit or void invoices'],
+  ['Sales',          'sales_delete',   'Delete invoices and restore them from Deleted'],
   ['Customers',      'customers_view', 'See customers'],
   ['Customers',      'customers_edit', 'Add and edit customers'],
   ['Customers',      'customers_delete', 'Delete customers'],
@@ -32,7 +33,7 @@ export const PERMISSIONS = [
 
 const ALL = PERMISSIONS.map(p => p.id)
 // only an Admin-type role may hold these
-export const ADMIN_ONLY = ['users_manage', 'branches_manage']
+export const ADMIN_ONLY = ['users_manage', 'branches_manage', 'sales_delete']
 const DEFAULTS = [
   { name: 'Admin', base: 'admin', is_system: 1, description: 'Full access, including users and settings', permissions: ALL },
   { name: 'Manager', base: 'manager', is_system: 1, description: 'Everything except managing users and roles', permissions: ALL.filter(p => !ADMIN_ONLY.includes(p)) },

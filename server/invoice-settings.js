@@ -12,7 +12,7 @@ const TEXT_FIELDS = {
   lbl_billed_to: 40, lbl_service_centre: 40, col_description: 40, col_qty: 40, col_unit: 40, col_net: 40,
   col_vat: 40, col_gross: 40, lbl_subtotal: 60, lbl_total: 40, lbl_tax: 40, col_total: 40, lbl_pay_details: 60, pay_details: 600, thanks: 120, lbl_signed: 60, generated_en: 200, generated_ar: 200,
 }
-const BOOL_FIELDS = ['show_stamp', 'stamp_hide_credit']
+const BOOL_FIELDS = ['show_stamp', 'stamp_hide_credit', 'show_note', 'show_pay']
 
 export async function ensureInvoiceSettingsSchema() {
   await pool.query(`CREATE TABLE IF NOT EXISTS invoice_settings (

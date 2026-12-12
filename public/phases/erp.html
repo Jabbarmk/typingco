@@ -2190,6 +2190,7 @@ function doLogout() {
               <div class="fg"><label>Document title (Arabic)</label><input id="itp-title_ar" dir="rtl" oninput="itpPreview()"></div>
               <div class="fg full"><label>Company name (Arabic)</label><input id="itp-company_ar" dir="rtl" oninput="itpPreview()"></div>
               <div class="fg full"><label>Address (Arabic)</label><input id="itp-address_ar" dir="rtl" oninput="itpPreview()"></div>
+              <div class="fg full"><label style="display:flex;gap:8px;align-items:center;font-weight:500;margin:0;"><input type="checkbox" id="itp-show_note" onchange="itpPreview()" style="width:auto;min-height:0;"> Show the note on invoices</label></div>
               <div class="fg full"><label>Note (English)</label><textarea id="itp-note_en" rows="2" oninput="itpPreview()"></textarea></div>
               <div class="fg full"><label>Note (Arabic)</label><textarea id="itp-note_ar" rows="2" dir="rtl" oninput="itpPreview()"></textarea></div>
               <div class="fg full"><label>Footer promotion line (red)</label><input id="itp-footer_promo" placeholder="e.g. Save 10 AED on all transactions every Saturday" oninput="itpPreview()"></div>
@@ -2197,6 +2198,7 @@ function doLogout() {
             </div>
             <div style="font-size:13px;font-weight:700;margin:18px 0 4px;">Payment details</div>
             <div class="form-grid">
+              <div class="fg full"><label style="display:flex;gap:8px;align-items:center;font-weight:500;margin:0;"><input type="checkbox" id="itp-show_pay" onchange="itpPreview()" style="width:auto;min-height:0;"> Show payment details on invoices</label></div>
               <div class="fg full"><label>Heading</label><input id="itp-lbl_pay_details" oninput="itpPreview()"></div>
               <div class="fg full"><label>Account details (bank, account name, IBAN…) — one per line</label><textarea id="itp-pay_details" rows="4" placeholder="Bank: Emirates NBD&#10;Account name: Al Noor Typing&#10;IBAN: AE00 0000 0000 0000 0000 000" oninput="itpPreview()"></textarea></div>
             </div>
@@ -5613,7 +5615,7 @@ const INV_DEFAULTS = {
   title_en: 'Tax Invoice', title_ar: 'فاتورة ضريبية', address_ar: '', signatory: '',
   note_en: 'Kindly check the invoice and documents before leaving the counter',
   note_ar: 'الرجاء التأكد من الفاتورة والمستندات قبل مغادرة الكاونتر',
-  footer_promo: '', footer_line: '', stamp_text: 'PAID', company_ar: '', show_stamp: true, stamp_hide_credit: true,
+  footer_promo: '', footer_line: '', stamp_text: 'PAID', company_ar: '', show_stamp: true, stamp_hide_credit: true, show_note: true, show_pay: true,
   accent: '#1565d8', accent2: '#b85c0f', stamp_size: 60, stamp_x: 0, stamp_y: 0, sign_align: 'left',
   lbl_billed_to: 'Billed to:', lbl_service_centre: 'Payment method:', lbl_pay_details: 'Payment Details', pay_details: '', lbl_tax: 'Tax', col_total: 'Amount',
   thanks: 'Thank you for your business!', lbl_signed: 'Authorized Signed',
@@ -5759,7 +5761,7 @@ const INV_CSS = `
 .invtpl img{mix-blend-mode:multiply}
 .invtpl-bi{padding:6px;--ac:#1d467a}
 .invtpl-bi .bi-head{padding:0 0 14px;border-bottom:3px solid var(--ac);align-items:flex-end}
-.invtpl-bi .bi-head-r{font-size:11.5px;font-weight:400;line-height:1.55;color:#333;max-width:280px;padding-left:12px;border-left:2px solid var(--ac)}
+.invtpl-bi .bi-head-r{font-size:11.5px;font-weight:400;line-height:1.55;color:#333;max-width:380px;padding-left:12px;border-left:2px solid var(--ac)}
 .invtpl-bi .bi-head-r b{font-weight:600}
 .invtpl-bi .bi-logo img{max-height:84px;max-width:280px}
 .invtpl-bi .bi-title{font-size:24px;font-weight:800;letter-spacing:.14em;color:var(--ac);margin:18px 0 12px}
@@ -5821,6 +5823,9 @@ function buildInvoiceDoc(inv, set) {
   const balance = paid ? 0 : (inv.status === 'void' ? 0 : +inv.total || 0)
   const footLine = cfg.footer_line || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'E-mail: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join(' | ')
   const logoImg = logo ? `<img src="${logo}" alt="logo">` : ''
+  const br = t => e(t).replace(/\r?\n/g, '<br>')            // keep the line breaks typed in the settings
+  const addr = CO.address ? br(String(CO.address).trim()) : ''
+  const showNote = cfg.show_note !== false, showPay = cfg.show_pay !== false && !!String(cfg.pay_details || '').trim()
 
   const bxRow = (en, ar, v) => `<div class="bx-row"><div class="lb">${en} / <span class="ar">${ar}</span></div><div class="vl">${v}</div></div>`
   if (set.template === 'bilingual') {
@@ -5833,7 +5838,7 @@ function buildInvoiceDoc(inv, set) {
 <div class="invtpl invtpl-bi" style="--ac:${/^#[0-9a-f]{6}$/i.test(cfg.accent) ? cfg.accent : '#1565d8'}">
   <div class="bi-head">
     <div class="bi-logo">${logoImg || `<div class="bi-logo-ph">${e(CO.name)}</div>`}</div>
-    <div class="bi-head-r">${CO.address ? e(CO.address) + '<br>' : ''}${CO.phone ? '<b>Tel:</b> ' + e(CO.phone) + '<br>' : ''}${CO.trn ? '<b>TRN:</b> ' + e(CO.trn) : ''}</div>
+    <div class="bi-head-r">${addr ? addr + '<br>' : ''}${CO.phone ? '<b>Tel:</b> ' + e(CO.phone) + '<br>' : ''}${CO.trn ? '<b>TRN:</b> ' + e(CO.trn) : ''}</div>
   </div>
   <div class="bi-title">${e(String(cfg.title_en || 'Invoice').toUpperCase())}</div>
   <div class="bx-info">
@@ -5854,10 +5859,10 @@ function buildInvoiceDoc(inv, set) {
     <div class="grand"><span>TOTAL <span class="ar">الإجمالي</span></span><span>${aed(inv.total)}</span></div>
     ${balance > 0 ? `<div><span>BALANCE <span class="ar">الرصيد</span></span><span>${aed(balance)}</span></div>` : ''}
   </div>
-  ${cfg.pay_details ? `<div class="bi-pay"><b>${e(L('lbl_pay_details'))}</b><br>${e(cfg.pay_details).replace(/\n/g, '<br>')}</div>` : ''}
+  ${showPay ? `<div class="bi-pay"><b>${e(L('lbl_pay_details'))}</b><br>${br(cfg.pay_details)}</div>` : ''}
   <div class="bi-sign">
     <div><b>${e(cfg.signatory || CO.name)}</b><br>Authorized Signatory - <span class="ar">المفوض بالتوقيع</span></div>
-    <div class="note"><b>Note - <span class="ar">ملاحظات</span></b>${cfg.note_ar ? `<br><span class="ar">${e(cfg.note_ar)}</span>` : ''}${cfg.note_en ? '<br>' + e(cfg.note_en) : ''}</div>
+    ${showNote && (cfg.note_ar || cfg.note_en) ? `<div class="note"><b>Note - <span class="ar">ملاحظات</span></b>${cfg.note_ar ? `<br><span class="ar">${br(cfg.note_ar)}</span>` : ''}${cfg.note_en ? '<br>' + br(cfg.note_en) : ''}</div>` : ''}
   </div>
   <div class="bi-foot">${cfg.footer_promo ? `<div class="promo">${e(cfg.footer_promo)}</div>` : ''}${footLine ? `<div>${e(footLine)}</div>` : ''}</div>
 </div>`
@@ -5879,7 +5884,7 @@ function buildInvoiceDoc(inv, set) {
     <div class="mt-date"><b>Date:</b> ${e(dateStr)}</div>
     <div class="mt-parties">
       <div><div class="mt-h">${e(L('lbl_billed_to'))}</div><div>${e(inv.customer)}</div>${inv.phone ? `<div>${e(inv.phone)}</div>` : ''}${inv.customer_trn ? `<div>TRN: ${e(inv.customer_trn)}</div>` : ''}</div>
-      <div><div class="mt-h">From:</div><div>${e(CO.name)}</div>${CO.address ? `<div>${e(CO.address)}</div>` : ''}${CO.email ? `<div>${e(CO.email)}</div>` : ''}${CO.trn ? `<div>TRN: ${e(CO.trn)}</div>` : ''}</div>
+      <div><div class="mt-h">From:</div><div>${e(CO.name)}</div>${addr ? `<div>${addr}</div>` : ''}${CO.email ? `<div>${e(CO.email)}</div>` : ''}${CO.trn ? `<div>TRN: ${e(CO.trn)}</div>` : ''}</div>
     </div>
     <div class="ovx"><table class="mt-items">
       <thead><tr><th>${e(L('col_description'))}</th><th class="r">${e(L('col_qty'))}</th><th class="r">${e(L('col_unit'))}</th><th class="r">${e(L('col_total'))}</th></tr></thead>
@@ -5893,8 +5898,8 @@ function buildInvoiceDoc(inv, set) {
     </div>
     <div class="mt-info">
       <div><b>${e(L('lbl_service_centre'))}</b> ${e(method)}</div>
-      <div><b>Note:</b> ${e(cfg.note_en || L('thanks'))}</div>
-      ${cfg.pay_details ? `<div class="mt-bank"><div class="mt-h">${e(L('lbl_pay_details'))}</div><div>${nl(cfg.pay_details)}</div></div>` : ''}
+      ${showNote ? `<div><b>Note:</b> ${br(cfg.note_en || L('thanks'))}</div>` : ''}
+      ${showPay ? `<div class="mt-bank"><div class="mt-h">${e(L('lbl_pay_details'))}</div><div>${nl(cfg.pay_details)}</div></div>` : ''}
       ${cfg.footer_promo ? `<div class="mt-promo">${e(cfg.footer_promo)}</div>` : ''}
     </div>
     ${showStamp ? `<div class="stamp" style="${stampStyle}">${e(stampText)}</div>` : ''}
@@ -5912,7 +5917,7 @@ function buildInvoiceDoc(inv, set) {
 <div class="invtpl invtpl-zy" style="--ac:${ac2}">
   <div class="zy-head">
     <div class="zy-logo">${logo ? `<img src="${logo}" alt="logo">` : `<div class="zy-logo-ph">${e((CO.name || '?').trim().charAt(0).toUpperCase())}</div>`}</div>
-    <div class="zy-co"><div class="zy-conm">${e(CO.name)}</div>${CO.address ? `<div>${e(CO.address)}</div>` : ''}${CO.phone ? `<div>${e(CO.phone)}</div>` : ''}${CO.trn ? `<div>TRN: ${e(CO.trn)}</div>` : ''}</div>
+    <div class="zy-co"><div class="zy-conm">${e(CO.name)}</div>${addr ? `<div>${addr}</div>` : ''}${CO.phone ? `<div>${e(CO.phone)}</div>` : ''}${CO.trn ? `<div>TRN: ${e(CO.trn)}</div>` : ''}</div>
   </div>
   <div class="zy-title"><span>${e(String(cfg.title_en || 'Invoice').toUpperCase())}</span></div>
   <div class="zy-meta">
@@ -5931,8 +5936,8 @@ function buildInvoiceDoc(inv, set) {
   <div class="zy-sum">
     <div class="zy-notes">
       <div class="zy-thanks">${e(L('thanks'))}</div>
-      ${cfg.note_en ? `<div class="zy-lb" style="margin-top:22px;">Notes</div><div class="zy-small">${e(cfg.note_en)}</div>` : ''}
-      ${cfg.pay_details ? `<div class="zy-lb" style="margin-top:18px;">${e(L('lbl_pay_details'))}</div><div class="zy-small">${e(cfg.pay_details).replace(/\n/g, '<br>')}</div>` : ''}${cfg.footer_promo ? `<div class="zy-promo">${e(cfg.footer_promo)}</div>` : ''}
+      ${showNote && cfg.note_en ? `<div class="zy-lb" style="margin-top:22px;">Notes</div><div class="zy-small">${br(cfg.note_en)}</div>` : ''}
+      ${showPay ? `<div class="zy-lb" style="margin-top:18px;">${e(L('lbl_pay_details'))}</div><div class="zy-small">${br(cfg.pay_details)}</div>` : ''}${cfg.footer_promo ? `<div class="zy-promo">${e(cfg.footer_promo)}</div>` : ''}
     </div>
     <div class="zy-tot">
       <div><span>${e(L('lbl_subtotal'))}</span><span>${aed(gross)}</span></div>
@@ -6023,6 +6028,8 @@ function itpState() {
   ITP_TEXT.forEach(k => { const el = document.getElementById('itp-' + k); if (el) cfg[k] = el.value })
   cfg.show_stamp = document.getElementById('itp-show_stamp').checked
   cfg.stamp_hide_credit = document.getElementById('itp-stamp_hide_credit').checked
+  cfg.show_note = document.getElementById('itp-show_note').checked
+  cfg.show_pay = document.getElementById('itp-show_pay').checked
   const t = document.querySelector('input[name="itp-template"]:checked')
   return { template: t ? t.value : 'classic', config: cfg, logo: INV_SET.logo }
 }
@@ -6031,6 +6038,8 @@ function loadInvTplTab() {
   ITP_TEXT.forEach(k => { const el = document.getElementById('itp-' + k); if (el) el.value = cfg[k] == null ? '' : cfg[k] })
   document.getElementById('itp-show_stamp').checked = !!cfg.show_stamp
   document.getElementById('itp-stamp_hide_credit').checked = !!cfg.stamp_hide_credit
+  document.getElementById('itp-show_note').checked = cfg.show_note !== false
+  document.getElementById('itp-show_pay').checked = cfg.show_pay !== false
   const r = document.querySelector(`input[name="itp-template"][value="${INV_SET.template}"]`); if (r) r.checked = true
   document.querySelectorAll('.itp-card').forEach(c => c.classList.toggle('sel', c.querySelector('input').checked))
   const can = ['admin', 'manager', 'superadmin'].includes(_SESSION.role)
@@ -6066,6 +6075,7 @@ async function saveInvTpl() {
 function resetInvTpl() {
   ITP_TEXT.forEach(k => { const el = document.getElementById('itp-' + k); if (el) el.value = INV_DEFAULTS[k] })
   document.getElementById('itp-show_stamp').checked = true; document.getElementById('itp-stamp_hide_credit').checked = true
+  document.getElementById('itp-show_note').checked = true; document.getElementById('itp-show_pay').checked = true
   itpPreview()
 }
 

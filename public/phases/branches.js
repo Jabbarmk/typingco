@@ -119,7 +119,7 @@
             <div class="fg"><label>Emirate</label><select id="br-emirate"><option value="">—</option>${EMIRATES.map(e => `<option>${e}</option>`).join('')}</select></div>
             <div class="fg"><label>Phone</label><input id="br-phone" placeholder="+971 …"></div>
             <div class="fg"><label>Email</label><input id="br-email" type="email" placeholder="branch@company.ae"></div>
-            <div class="fg full" style="grid-column:1/-1;"><label>Address</label><input id="br-address" placeholder="Shop, street, area"></div>
+            <div class="fg full" style="grid-column:1/-1;"><label>Address <small style="color:var(--fg3);font-weight:400;">(press Enter for a new line, it prints the same way)</small></label><textarea id="br-address" rows="3" placeholder="Shop, street, area"></textarea></div>
             <div class="fg"><label>Trade licence no.</label><input id="br-license"></div>
             <div class="fg"><label>TRN <small style="color:var(--fg3);font-weight:400;">(leave empty to use the company's)</small></label><input id="br-trn" inputmode="numeric" maxlength="15" placeholder="15 digits"></div>
             <div class="fg"><label>Legal name <small style="color:var(--fg3);font-weight:400;">(if different)</small></label><input id="br-legal"></div>

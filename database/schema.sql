@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   notes           TEXT,
   created_by      INT            NULL,                  -- staff member who made the sale
   created_by_name VARCHAR(100)   NULL,
+  no_stamp        TINYINT(1)     NOT NULL DEFAULT 0,    -- 1 = print this invoice without the PAID stamp
   created_at      TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (company_id)  REFERENCES companies(id),
   FOREIGN KEY (customer_id) REFERENCES customers(id)

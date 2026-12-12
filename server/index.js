@@ -673,7 +673,7 @@ async function nextInvoiceNumber(conn) {
 app.post('/api/:cid/invoices', async (req, res) => {
   const { type, customer_id, customer_name, customer_trn,
           issue_date, supply_date, subtotal, discount_amt, vat_amount, total,
-          payment_method, notes, lines, created_by, created_by_name } = req.body
+          payment_method, notes, lines, created_by, created_by_name, no_stamp } = req.body
   let invoice_number = req.body.invoice_number
   const conn = await pool.getConnection()
   try {
@@ -688,15 +688,15 @@ app.post('/api/:cid/invoices', async (req, res) => {
         if (!invoice_number) invoice_number = await nextInvoiceNumber(conn)
         const [r] = await conn.query(
           `INSERT INTO invoices (company_id,invoice_number,type,customer_id,customer_name,customer_trn,
-            issue_date,supply_date,subtotal,discount_amt,vat_amount,total,payment_method,notes,status,created_by,created_by_name)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?)`,
+            issue_date,supply_date,subtotal,discount_amt,vat_amount,total,payment_method,notes,status,created_by,created_by_name,no_stamp)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?,?)`,
           [req.params.cid, invoice_number, type||'tax_invoice', customer_id||null, customer_name||null,
            customer_trn||null, issue_date, supply_date||issue_date,
            subtotal, discount_amt||0, vat_amount, total, payment_method||'cash', notes||null,
-           created_by||null, created_by_name||null])
+           created_by||null, created_by_name||null, no_stamp ? 1 : 0])
         if (lines?.length) {
           const lineVals = lines.map(l => [r.insertId, l.service_id||null, l.description, l.quantity||1,
-            l.unit_price, l.vat_category||'S', l.vat_rate||0.05, l.line_amount, l.vat_amount||0])
+            l.unit_price, l.vat_category||'S', l.vat_rate ?? 0.05, l.line_amount, l.vat_amount||0])
           await conn.query(
             'INSERT INTO invoice_lines (invoice_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount) VALUES ?',
             [lineVals])

@@ -837,7 +837,7 @@ app.post('/api/:cid/invoices', async (req, res) => {
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?,?)`,
           [req.params.cid, branchId, invoice_number, type||'tax_invoice', customer_id||null, customer_name||null,
            customer_trn||null, issue_date, supply_date||issue_date,
-           subtotal, discount_amt||0, vat_amount, total, payment_method||'cash', notes||null,
+           subtotal, discount_amt||0, vat_amount, total, payment_method||'cash', notes == null ? null : String(notes).slice(0, 2000),
            created_by||null, created_by_name||null, no_stamp ? 1 : 0])
         if (lines?.length) {
           const lineVals = lines.map(l => [r.insertId, l.service_id||null, l.description, l.quantity||1,

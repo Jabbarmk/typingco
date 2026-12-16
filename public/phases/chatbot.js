@@ -332,7 +332,7 @@
     const page = e.page; if (!page) return { html: md('Which page? For example “open reports” or “go to customers”.'), chips: ['Open reports', 'Open customers', 'Open settings'] }
     go(page); return { html: md(`Opening **${D.PAGE_LABEL[page] || page}**…`) }
   }
-  H.act_new_sale = async e => { actions.new_sale(e); const c = custOf(e)[0]; return { html: md(c ? `Opening **POS** with **${esc(c.name)}** selected.` : 'Opening **POS / New Sale**. Tap the services to add them.') } }
+  H.act_new_sale = async e => { actions.new_sale(e); const c = custOf(e)[0]; return { html: md(c ? `Opening **Billing** with **${esc(c.name)}** selected.` : 'Opening **Billing**. Tap the services to add them.') } }
   H.act_new_customer = DO('new_customer', 'Opening the **new customer** form.')
   H.act_add_expense = DO('add_expense', 'Opening the **Add Expense** form. Use category *Government Fees* for fees you pay to the authorities.')
   H.act_new_quotation = DO('new_quotation', 'Opening a **new quotation**.')

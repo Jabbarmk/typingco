@@ -56,7 +56,7 @@
     I('howto_expense', 'howto', ['how do i add an expense', 'where do i add expenses', 'how to record an expense', 'where can i enter expenses', 'how to add rent', 'steps to record rent', 'how do i enter an expense'],
       { title: 'Add an expense', steps: ['Open **Accounting** from the left menu.', 'Choose the **Expenses** tab.', 'Click **+ Add Expense**.', 'Pick the **category** (use *Government Fees* for fees you pay to the authorities), enter the amount and VAT, then **Save**.'], note: 'It posts to the accounts automatically (expense debited, cash credited). Government Fees expenses show on the Profit page as “paid out”.', go: { label: 'Add an expense', act: 'add_expense' } }),
     I('howto_invoice', 'howto', ['how do i create an invoice', 'how to make a sale', 'how to bill a customer', 'where do i create an invoice', 'how to issue an invoice', 'how do i sell a service', 'how to use the pos', 'steps to make a bill'],
-      { title: 'Make a sale / create an invoice', steps: ['Open **POS / New Sale**.', 'Optionally pick the **customer** (or leave it as walk-in).', 'Tap the **services** to add them. Change the price on the cart line if needed.', 'Choose the **payment method** and press **Complete Sale**.', 'The invoice opens: **Print**, **Download PDF** or share it on **WhatsApp**.'], go: { label: 'Open POS', page: 'pos' } }),
+      { title: 'Make a sale / create an invoice', steps: ['Open **Billing**.', 'Optionally pick the **customer** (or leave it as walk-in).', 'Tap the **services** to add them. Change the price on the cart line if needed.', 'Choose the **payment method** and press **Complete Sale**.', 'The invoice opens: **Print**, **Download PDF** or share it on **WhatsApp**.'], go: { label: 'Open POS', page: 'pos' } }),
     I('howto_edit_invoice', 'howto', ['how do i edit an invoice', 'how to cancel an invoice', 'how to void an invoice', 'how do i correct a wrong invoice', 'how to delete an invoice', 'i made a mistake on an invoice', 'change invoice details', 'how to refund a customer', 'how do i change the payment method on an invoice'],
       { title: 'Correct, void or cancel an invoice', steps: ['Open **Sales & Invoices** and find the invoice.', 'Click **Edit** on the row.', 'Change the customer, date, lines or **payment method**, or set the **status to Void** to cancel it.', '**Save**. Void invoices disappear from sales, reports and the accounts automatically.'], go: { label: 'Open Sales & Invoices', page: 'sales' } }),
     I('howto_customer_payment', 'howto', ['how do i record a customer payment', 'customer paid his balance', 'how to receive payment from credit customer', 'how to settle a credit invoice', 'record a payment received', 'how do i clear pending payment', 'customer paid what he owed', 'how to mark an invoice as paid', 'what is the best way to record when a customer pays later', 'how do i record a sale when the customer pays later', 'customer will pay later how to record', 'credit sale how to'],
@@ -107,7 +107,7 @@
 
   // pages the assistant can open: words people use → page id (as used by nav())
   const PAGES = {
-    dashboard: ['dashboard', 'home', 'home page', 'main page'], pos: ['pos', 'point of sale', 'sales screen'],
+    dashboard: ['dashboard', 'home', 'home page', 'main page'], pos: ['pos', 'point of sale', 'sales screen', 'billing', 'billing page', 'bill'],
     quotations: ['quotation', 'quotations', 'quote', 'quotes'], sales: ['invoices', 'sales and invoices', 'sales page', 'invoice list', 'sales list'],
     customers: ['customers', 'clients', 'customer list'], services: ['services', 'service list', 'catalogue page'],
     applications: ['applications', 'application', 'jobs', 'work list'], documents: ['documents', 'document page', 'customer documents'],
@@ -116,7 +116,7 @@
     reports: ['reports', 'report', 'reports page'], profit: ['profit', 'profit page', 'profit and loss'], cashstaff: ['cash and staff', 'cash staff', 'shifts', 'shift page', 'staff page', 'commission page'],
     einvoice: ['e invoice', 'einvoice', 'e-invoice', 'peppol'], settings: ['settings', 'setting', 'configuration', 'preferences', 'users page', 'company settings'],
   }
-  const PAGE_LABEL = { dashboard: 'Dashboard', pos: 'POS / New Sale', quotations: 'Quotations', sales: 'Sales & Invoices', customers: 'Customers', services: 'Services', applications: 'Applications', documents: 'Documents', renewals: 'Renewals', notifications: 'Notifications', accounting: 'Accounting', vat: 'VAT / Tax', reports: 'Reports', profit: 'Profit', cashstaff: 'Cash & Staff', einvoice: 'E-Invoice', settings: 'Settings' }
+  const PAGE_LABEL = { dashboard: 'Dashboard', pos: 'Billing', quotations: 'Quotations', sales: 'Sales & Invoices', customers: 'Customers', services: 'Services', applications: 'Applications', documents: 'Documents', renewals: 'Renewals', notifications: 'Notifications', accounting: 'Accounting', vat: 'VAT / Tax', reports: 'Reports', profit: 'Profit', cashstaff: 'Cash & Staff', einvoice: 'E-Invoice', settings: 'Settings' }
 
   const SUGGESTIONS = ["How much did we sell today?", 'Who owes us money?', 'Which documents are expiring this month?', 'Pending applications', 'Profit this month', 'Price of Emirates ID renewal', 'How do I add an expense?', 'New sale']
 

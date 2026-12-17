@@ -11,8 +11,10 @@ const TEXT_FIELDS = {
   // wording / labels
   lbl_billed_to: 40, lbl_service_centre: 40, col_description: 40, col_qty: 40, col_unit: 40, col_net: 40,
   col_vat: 40, col_gross: 40, lbl_subtotal: 60, lbl_total: 40, lbl_tax: 40, col_total: 40, lbl_pay_details: 60, pay_details: 600, thanks: 120, lbl_signed: 60, generated_en: 200, generated_ar: 200,
+  // quotation template
+  qt_title: 60, qt_footer: 300,
 }
-const BOOL_FIELDS = ['show_stamp', 'stamp_hide_credit', 'show_note', 'show_pay']
+const BOOL_FIELDS = ['show_stamp', 'stamp_hide_credit', 'show_note', 'show_pay', 'qt_words', 'qt_sign', 'qt_vatcol']
 
 export async function ensureInvoiceSettingsSchema() {
   await pool.query(`CREATE TABLE IF NOT EXISTS invoice_settings (
@@ -60,7 +62,8 @@ export function registerInvoiceSettings(app) {
         const v = parseFloat(b.config[nk]); if (!isNaN(v)) next[nk] = Math.min(hi, Math.max(lo, v))
       }
       if (['left', 'center', 'right'].includes(b.config.sign_align)) next.sign_align = b.config.sign_align
-      for (const ck of ['accent', 'accent2']) if (typeof b.config[ck] === 'string' && /^#[0-9a-f]{6}$/i.test(b.config[ck])) next[ck] = b.config[ck]
+      if (['invoice', 'own'].includes(b.config.qt_head)) next.qt_head = b.config.qt_head
+      for (const ck of ['accent', 'accent2', 'qt_accent']) if (typeof b.config[ck] === 'string' && /^#[0-9a-f]{6}$/i.test(b.config[ck])) next[ck] = b.config[ck]
       for (const k of BOOL_FIELDS) if (typeof b.config[k] === 'boolean') next[k] = b.config[k]
       config = next
     }

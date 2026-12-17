@@ -1996,6 +1996,7 @@ function doLogout() {
         <button class="tab-btn" onclick="switchTab('s-sequences',this);loadNumbering()">Sequences</button>
         <button class="tab-btn" onclick="switchTab('s-appearance',this)">Appearance</button>
         <button class="tab-btn" onclick="switchTab('s-invtpl',this)">Invoice Template</button>
+        <button class="tab-btn" onclick="switchTab('s-qttpl',this)">Quotation Template</button>
         <button class="tab-btn" onclick="switchTab('s-templates',this)">Templates</button>
         <button class="tab-btn" onclick="switchTab('s-einvoice',this)">E-Invoice</button>
       </div>
@@ -2230,7 +2231,6 @@ function doLogout() {
               <div style="font-size:11px;color:var(--fg3);margin-top:4px;">PNG, JPG, WEBP or SVG. Resized automatically.</div>
               <div class="form-grid" style="margin-top:12px;">
                 <div class="fg"><label>Logo size on invoices <span id="itp-v-logo_size" style="color:var(--fg3);font-weight:500;"></span></label><input type="range" id="itp-logo_size" min="40" max="200" step="5" oninput="itpPreview()" style="padding:0;"></div>
-                <div class="fg"><label>Logo size on quotations <span id="itp-v-qt_logo_size" style="color:var(--fg3);font-weight:500;"></span></label><input type="range" id="itp-qt_logo_size" min="40" max="200" step="5" oninput="itpPreview()" style="padding:0;"></div>
               </div>
             </div>
             <div class="form-grid">
@@ -2295,6 +2295,39 @@ function doLogout() {
             <div style="font-size:11px;color:var(--fg3);margin-top:10px;">Company name, address, phone, e-mail and TRN come from the Company tab.</div>
           </div>
           <div><div style="font-size:12px;font-weight:700;color:var(--fg2);margin-bottom:6px;">Live preview</div><div id="itp-preview"><div id="itp-preview-inner"></div></div></div>
+        </div>
+      </div>
+      <!-- Quotation template -->
+      <div class="tab-panel" id="s-qttpl">
+        <div class="itp-grid">
+          <div class="card card-body">
+            <div style="font-size:15px;font-weight:700;">Quotation template</div>
+            <div style="font-size:12px;color:var(--fg3);margin:2px 0 14px;">How this company's quotations look on screen, in Preview / Print and in the printed PDF.</div>
+            <div class="form-grid">
+              <div class="fg full"><label>Header (logo &amp; company details)</label>
+                <select id="itp-qt_head" onchange="qtpPreview()">
+                  <option value="invoice">Same as the invoice template</option>
+                  <option value="own">Quotation letterhead (company name, address, phone, e-mail)</option>
+                </select></div>
+              <div class="fg"><label>Colour (title, table header, total)</label>
+                <div style="display:flex;gap:8px;align-items:center;"><input type="color" id="itp-qt_accent" oninput="qtpPreview()" style="width:56px;padding:2px;min-height:38px;">
+                <button class="btn btn-secondary btn-sm" type="button" onclick="document.getElementById('itp-qt_accent').value='#111111';qtpPreview()">Black</button></div></div>
+              <div class="fg"><label>Title</label><input id="itp-qt_title" maxlength="60" oninput="qtpPreview()"></div>
+              <div class="fg full" id="qtp-logo-row"><label>Logo size — quotation letterhead <span id="itp-v-qt_logo_size" style="color:var(--fg3);font-weight:500;"></span></label><input type="range" id="itp-qt_logo_size" min="40" max="200" step="5" oninput="qtpPreview()" style="padding:0;">
+                <div style="font-size:11px;color:var(--fg3);">With "Same as the invoice template" the logo uses the invoice logo size (Invoice Template tab).</div></div>
+              <div class="fg full"><label>Show</label>
+                <label style="display:flex;gap:8px;align-items:center;font-weight:500;"><input type="checkbox" id="itp-qt_vatcol" onchange="qtpPreview()" style="width:auto;min-height:0;"> VAT column in the items table</label>
+                <label style="display:flex;gap:8px;align-items:center;font-weight:500;"><input type="checkbox" id="itp-qt_words" onchange="qtpPreview()" style="width:auto;min-height:0;"> Amount in words</label>
+                <label style="display:flex;gap:8px;align-items:center;font-weight:500;"><input type="checkbox" id="itp-qt_sign" onchange="qtpPreview()" style="width:auto;min-height:0;"> Signature lines (company and customer)</label></div>
+              <div class="fg full"><label>Footer line</label><input id="itp-qt_footer" maxlength="300" placeholder="Empty = the company's phone, e-mail and TRN" oninput="qtpPreview()"></div>
+            </div>
+            <div style="font-size:11px;color:var(--fg3);margin-top:10px;">Terms &amp; conditions are picked per quotation (templates in the Templates tab). Signatory name and logo come from the Invoice Template tab.</div>
+            <div style="margin-top:14px;"><button class="btn btn-secondary" onclick="qtpOpenFull()">👁 Preview / Print sample</button></div>
+            <div id="qtp-actions" style="margin-top:10px;gap:10px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="saveInvTpl()">Save template</button>
+            </div>
+          </div>
+          <div><div style="font-size:12px;font-weight:700;color:var(--fg2);margin-bottom:6px;">Live preview</div><div id="qtp-preview" style="background:#fff;overflow:hidden;border:1px solid var(--border);border-radius:10px;"><div id="qtp-preview-inner"></div></div></div>
         </div>
       </div>
       <div class="tab-panel" id="s-templates">
@@ -4098,6 +4131,7 @@ function switchTab(id, btn) {
   if (id === 's-appearance') loadAppearanceTab();
   if (id === 's-templates')  loadTemplatesTab();
   if (id === 's-invtpl')     loadInvTplTab();
+  if (id === 's-qttpl')      loadInvTplTab();   // fills both tabs (one save covers both) and draws the quotation preview
 }
 
 let _custEditId = null   // set while the customer modal is used to edit an existing customer
@@ -4816,6 +4850,8 @@ const QT_CSS = `
 .qtd{width:794px;min-height:1120px;margin:0 auto;background:#fff;color:#1f2937;font-family:'Inter','Noto Sans','Segoe UI',Arial,sans-serif;font-size:12.5px;line-height:1.5;padding:38px 44px 30px;box-sizing:border-box;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .qtd *{box-sizing:border-box}
 .qtd table{width:100%;border-collapse:collapse}
+.qtd-ihead{margin:-8px -4px 0}
+.qtd-ihead .bi-head{padding:0}
 .qtd-head{display:flex;justify-content:space-between;align-items:center;gap:24px;padding-bottom:16px;border-bottom:3px solid var(--ac)}
 .qtd-logo img{max-height:calc(70px * var(--logo-k,1));max-width:calc(230px * var(--logo-k,1));object-fit:contain;display:block}
 .qtd-logo .ph{font-size:22px;font-weight:800;color:var(--ac);max-width:300px;line-height:1.2}
@@ -4861,29 +4897,48 @@ const QT_CSS = `
 @media print{.qtd{width:210mm;min-height:296mm;margin:0}}
 `
 // One A4 quotation page: logo on the left, company details on the right (same look as the invoices)
-function buildQuotationDoc(q) {
-  const cfg = { ...INV_DEFAULTS, ...((typeof INV_SET !== 'undefined' && INV_SET.config) || {}) }
+function buildQuotationDoc(q, set) {
+  set = set || q._set || (typeof INV_SET !== 'undefined' ? INV_SET : { config: {} })   // _set: unsaved settings (Settings → Quotation Template preview)
+  const cfg = { ...INV_DEFAULTS, ...(set.config || {}) }
   const CO = window.branchIdentity ? branchIdentity(q.branch_id) : COMPANY
-  const logo = typeof INV_SET !== 'undefined' ? INV_SET.logo || '' : ''
-  const ac = /^#[0-9a-f]{6}$/i.test(cfg.accent) ? cfg.accent : '#1d467a'
+  const logo = set.logo || ''
+  const ac = /^#[0-9a-f]{6}$/i.test(cfg.qt_accent) ? cfg.qt_accent : '#111111'
   const soft = '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(ac.substr(i, 2), 16)) * 0.08).toString(16).padStart(2, '0')).join('')
   const k = Math.min(2, Math.max(0.4, (parseFloat(cfg.qt_logo_size) || 100) / 100))
   const e = dEsc, br = t => e(t).replace(/\r?\n/g, '<br>')
   const aed = v => 'AED ' + (Number(v) || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const fmtD = v => { const y = ymdOf(v); return y ? new Date(y + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—' }
   const vatLbl = { S: '5%', Z: '0%', E: 'Exempt', O: 'Govt fee' }
-  const lines = (q.lines || []).map((l, i) => `<tr><td class="n">${i + 1}</td><td>${e(l.description)}</td><td class="c">${+l.quantity % 1 ? (+l.quantity).toFixed(2) : +l.quantity}</td><td class="r">${aed(l.unit_price)}</td><td class="c">${vatLbl[l.vat_category] || e(l.vat_category)}</td><td class="r"><b>${aed(l.line_amount)}</b></td></tr>`).join('')
+  const vatCol = cfg.qt_vatcol !== false
+  const lines = (q.lines || []).map((l, i) => `<tr><td class="n">${i + 1}</td><td>${e(l.description)}</td><td class="c">${+l.quantity % 1 ? (+l.quantity).toFixed(2) : +l.quantity}</td><td class="r">${aed(l.unit_price)}</td>${vatCol ? `<td class="c">${vatLbl[l.vat_category] || e(l.vat_category)}</td>` : ''}<td class="r"><b>${aed(l.line_amount)}</b></td></tr>`).join('')
   const disc = +q.discount_amt || 0
-  const foot = cfg.footer_line || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'Email: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join('  |  ')
+  const foot = cfg.qt_footer || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'Email: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join('  |  ')
   const toName = q.lead_name && q.lead_name !== q.lead_company ? q.lead_name : ''
+  const coLines = `${CO.address ? br(String(CO.address).trim()) + '<br>' : ''}${CO.phone ? 'Tel: ' + e(CO.phone) + '<br>' : ''}${CO.email ? e(CO.email) + '<br>' : ''}${CO.trn ? 'TRN: ' + e(CO.trn) : ''}`
+  // header: the selected invoice template's own header (same logo size), or the quotation letterhead
+  let head
+  if (cfg.qt_head !== 'own') {
+    const ik = Math.min(2, Math.max(0.4, (parseFloat(cfg.logo_size) || 100) / 100))
+    const hex = v => /^#[0-9a-f]{6}$/i.test(v) ? v : null
+    const tpl = set.template
+    const inner = tpl === 'bilingual'
+      ? `<div class="bi-head"><div class="bi-logo">${logo ? `<img src="${logo}" alt="logo">` : `<div class="bi-logo-ph">${e(CO.name || '')}</div>`}</div><div class="bi-head-r">${CO.address ? br(String(CO.address).trim()) + '<br>' : ''}${CO.phone ? '<b>Tel:</b> ' + e(CO.phone) + '<br>' : ''}${CO.trn ? '<b>TRN:</b> ' + e(CO.trn) : ''}</div></div>`
+      : tpl === 'boxed'
+      ? `<div class="zy-head"><div class="zy-logo">${logo ? `<img src="${logo}" alt="logo">` : `<div class="zy-logo-ph">${e((CO.name || '?').trim().charAt(0).toUpperCase())}</div>`}</div><div class="zy-co"><div class="zy-conm">${e(CO.name || '')}</div>${CO.address ? `<div>${br(String(CO.address).trim())}</div>` : ''}${CO.phone ? `<div>${e(CO.phone)}</div>` : ''}${CO.trn ? `<div>TRN: ${e(CO.trn)}</div>` : ''}</div></div>`
+      : `<div class="mt-top"><div class="mt-logo">${logo ? `<img src="${logo}" alt="logo">` : `<span>${e(CO.name || '')}</span>`}</div><div class="qtd-co"><div class="nm">${e(CO.name || '')}</div>${coLines}</div></div>`
+    const iac = tpl === 'boxed' ? hex(cfg.accent2) || '#b85c0f' : hex(cfg.accent) || '#1565d8'
+    head = `<style>${INV_CSS}</style><div class="qtd-ihead" style="--ac:${iac};--logo-k:${ik}">${inner}</div>`
+  } else {
+    head = `<div class="qtd-head">
+    <div class="qtd-logo">${logo ? `<img src="${logo}" alt="logo">` : `<div class="ph">${e(CO.name || '')}</div>`}</div>
+    <div class="qtd-co"><div class="nm">${e(CO.name || '')}</div>${coLines}</div>
+  </div>`
+  }
   return `<style>${QT_CSS}</style>
 <div class="qtd" style="--ac:${ac};--ac-soft:${soft};--logo-k:${k}">
-  <div class="qtd-head">
-    <div class="qtd-logo">${logo ? `<img src="${logo}" alt="logo">` : `<div class="ph">${e(CO.name || '')}</div>`}</div>
-    <div class="qtd-co"><div class="nm">${e(CO.name || '')}</div>${CO.address ? br(String(CO.address).trim()) + '<br>' : ''}${CO.phone ? 'Tel: ' + e(CO.phone) + '<br>' : ''}${CO.email ? e(CO.email) + '<br>' : ''}${CO.trn ? 'TRN: ' + e(CO.trn) : ''}</div>
-  </div>
+  ${head}
   <div class="qtd-title">
-    <h1>QUOTATION</h1>
+    <h1>${e(cfg.qt_title || 'QUOTATION')}</h1>
   </div>
   <div class="qtd-parties">
     <div class="qtd-box"><div class="lb">To</div>${toName ? `<div class="to">${e(toName)}</div>` : ''}${q.lead_company ? `<div class="${toName ? 'co' : 'to'}">${e(q.lead_company)}</div>` : ''}${!toName && !q.lead_company ? '<div class="to">—</div>' : ''}
@@ -4894,11 +4949,11 @@ function buildQuotationDoc(q) {
       <div class="qtd-det"><span>Valid until</span><b>${fmtD(q.valid_until)}</b></div></div>
   </div>
   <table class="qtd-items">
-    <thead><tr><th class="n">#</th><th>Description</th><th class="c">Qty</th><th class="r">Unit price</th><th class="c">VAT</th><th class="r">Amount</th></tr></thead>
-    <tbody>${lines || '<tr><td colspan="6" style="text-align:center;color:#9ca3af;">No items</td></tr>'}</tbody>
+    <thead><tr><th class="n">#</th><th>Description</th><th class="c">Qty</th><th class="r">Unit price</th>${vatCol ? '<th class="c">VAT</th>' : ''}<th class="r">Amount</th></tr></thead>
+    <tbody>${lines || `<tr><td colspan="${vatCol ? 6 : 5}" style="text-align:center;color:#9ca3af;">No items</td></tr>`}</tbody>
   </table>
   <div class="qtd-bottom">
-    <div class="qtd-words"><b>Amount in words</b>${e(aedWords(q.total))}${q.notes ? `<div style="margin-top:12px;"><b>Notes</b>${br(q.notes)}</div>` : ''}</div>
+    <div class="qtd-words">${cfg.qt_words !== false ? `<b>Amount in words</b>${e(aedWords(q.total))}` : ''}${q.notes ? `<div style="${cfg.qt_words !== false ? 'margin-top:12px;' : ''}"><b>Notes</b>${br(q.notes)}</div>` : ''}</div>
     <div class="qtd-tot">
       <div><span>Subtotal</span><span>${aed(q.subtotal)}</span></div>
       ${disc > 0 ? `<div><span>Discount</span><span>-${aed(disc)}</span></div>` : ''}
@@ -4907,10 +4962,10 @@ function buildQuotationDoc(q) {
     </div>
   </div>
   ${q.terms_text ? `<div class="qtd-sec"><div class="lb">Terms &amp; Conditions</div><div class="tx">${e(q.terms_text)}</div></div>` : ''}
-  <div class="qtd-sign">
+  ${cfg.qt_sign !== false ? `<div class="qtd-sign">
     <div><div class="ln"><b>For ${e(CO.name || '')}</b><br>${e(cfg.signatory || 'Authorized Signatory')}</div></div>
     <div><div class="ln"><b>Accepted by the customer</b><br>Name, signature &amp; date</div></div>
-  </div>
+  </div>` : ''}
   <div class="qtd-foot">${foot ? e(foot) : ''}</div>
 </div>`
 }
@@ -5746,7 +5801,8 @@ const INV_DEFAULTS = {
   note_en: 'Kindly check the invoice and documents before leaving the counter',
   note_ar: 'الرجاء التأكد من الفاتورة والمستندات قبل مغادرة الكاونتر',
   footer_promo: '', footer_line: '', stamp_text: 'PAID', company_ar: '', show_stamp: true, stamp_hide_credit: true, show_note: true, show_pay: true,
-  accent: '#1565d8', accent2: '#b85c0f', logo_size: 100, qt_logo_size: 100, stamp_size: 60, stamp_x: 0, stamp_y: 0, sign_align: 'left',
+  accent: '#1565d8', accent2: '#b85c0f', logo_size: 100, qt_logo_size: 100,
+  qt_head: 'invoice', qt_accent: '#111111', qt_title: 'QUOTATION', qt_footer: '', qt_words: true, qt_sign: true, qt_vatcol: true, stamp_size: 60, stamp_x: 0, stamp_y: 0, sign_align: 'left',
   lbl_billed_to: 'Billed to:', lbl_service_centre: 'Payment method:', lbl_pay_details: 'Payment Details', pay_details: '', lbl_tax: 'Tax', col_total: 'Amount',
   thanks: 'Thank you for your business!', lbl_signed: 'Authorized Signed',
   col_description: 'Item', col_qty: 'Quantity', col_unit: 'Price', col_net: 'Net', col_vat: 'VAT', col_gross: 'Gross',
@@ -6137,7 +6193,7 @@ async function removeLogo() {
 
 // ── Settings → Invoice Template tab
 const ITP_TEXT = ['company_ar','title_en','title_ar','address_ar','signatory','note_en','note_ar','footer_promo','footer_line','stamp_text',
-  'accent','accent2','pay_details','lbl_pay_details','logo_size','qt_logo_size','stamp_size','stamp_x','stamp_y','sign_align','lbl_billed_to','lbl_service_centre','lbl_subtotal','lbl_total','lbl_tax','col_total','thanks','lbl_signed','col_description','col_qty','col_unit','col_net','col_vat','col_gross','generated_en','generated_ar']
+  'accent','accent2','qt_head','qt_accent','qt_title','qt_footer','pay_details','lbl_pay_details','logo_size','qt_logo_size','stamp_size','stamp_x','stamp_y','sign_align','lbl_billed_to','lbl_service_centre','lbl_subtotal','lbl_total','lbl_tax','col_total','thanks','lbl_signed','col_description','col_qty','col_unit','col_net','col_vat','col_gross','generated_en','generated_ar']
 function itpResetPos() {
   ;['stamp_size', 'stamp_x', 'stamp_y', 'sign_align'].forEach(k => { const el = document.getElementById('itp-' + k); if (el) el.value = INV_DEFAULTS[k] })
   itpPreview()
@@ -6172,6 +6228,7 @@ function itpState() {
   cfg.stamp_hide_credit = document.getElementById('itp-stamp_hide_credit').checked
   cfg.show_note = document.getElementById('itp-show_note').checked
   cfg.show_pay = document.getElementById('itp-show_pay').checked
+  ;['qt_words', 'qt_sign', 'qt_vatcol'].forEach(k => { const el = document.getElementById('itp-' + k); if (el) cfg[k] = el.checked })
   const t = document.querySelector('input[name="itp-template"]:checked')
   return { template: t ? t.value : 'classic', config: cfg, logo: INV_SET.logo }
 }
@@ -6182,12 +6239,14 @@ function loadInvTplTab() {
   document.getElementById('itp-stamp_hide_credit').checked = !!cfg.stamp_hide_credit
   document.getElementById('itp-show_note').checked = cfg.show_note !== false
   document.getElementById('itp-show_pay').checked = cfg.show_pay !== false
+  ;['qt_words', 'qt_sign', 'qt_vatcol'].forEach(k => { const el = document.getElementById('itp-' + k); if (el) el.checked = cfg[k] !== false })
   const r = document.querySelector(`input[name="itp-template"][value="${INV_SET.template}"]`); if (r) r.checked = true
   document.querySelectorAll('.itp-card').forEach(c => c.classList.toggle('sel', c.querySelector('input').checked))
   const can = ['admin', 'manager', 'superadmin'].includes(_SESSION.role)
   document.getElementById('itp-actions').style.display = can ? 'flex' : 'none'
   document.getElementById('itp-ro').style.display = can ? 'none' : 'block'
-  itpPreview()
+  const qa = document.getElementById('qtp-actions'); if (qa) qa.style.display = can ? 'flex' : 'none'
+  itpPreview(); qtpPreview()
 }
 let _itpT = null
 function itpPreview() {
@@ -6211,15 +6270,40 @@ async function saveInvTpl() {
   const st = itpState()
   try {
     await saveInvoiceSettings({ template: st.template, config: st.config })
-    showToast('Invoice template saved')
+    INV_SET = { ...INV_SET, template: st.template, config: { ...(INV_SET.config || {}), ...st.config } }
+    showToast('Template saved')
   } catch(e) { let m = e.message; try { m = JSON.parse(m).error || m } catch(_) {} showToast(m, 'error') }
 }
 function resetInvTpl() {
   ITP_TEXT.forEach(k => { const el = document.getElementById('itp-' + k); if (el) el.value = INV_DEFAULTS[k] })
   document.getElementById('itp-show_stamp').checked = true; document.getElementById('itp-stamp_hide_credit').checked = true
   document.getElementById('itp-show_note').checked = true; document.getElementById('itp-show_pay').checked = true
-  itpPreview()
+  ;['qt_words', 'qt_sign', 'qt_vatcol'].forEach(k => { const el = document.getElementById('itp-' + k); if (el) el.checked = true })
+  itpPreview(); qtpPreview()
 }
+
+// ── Settings → Quotation Template tab: live preview of a sample quotation with the unsaved settings
+let _qtpT = null
+function qtpSample() {
+  const t = new Date(), v = new Date(Date.now() + 30 * 864e5)
+  return { quote_number: 'QT-2026-0001', issue_date: t, valid_until: v, lead_name: 'Sample Customer', lead_company: 'Sample Trading LLC', lead_phone: '0501234567',
+    subtotal: 570, discount_amt: 0, vat_amount: 28.5, total: 598.5, notes: '', terms_text: '1. Prices are valid for 30 days.\n2. Government fees are charged at actual cost.',
+    lines: [{ description: 'Emirates ID Typing', quantity: 1, unit_price: 250, vat_category: 'S', line_amount: 250 }, { description: 'Medical Typing', quantity: 1, unit_price: 320, vat_category: 'S', line_amount: 320 }] }
+}
+function qtpPreview() {
+  clearTimeout(_qtpT)
+  _qtpT = setTimeout(() => {
+    const v = document.getElementById('itp-v-qt_logo_size'), el = document.getElementById('itp-qt_logo_size'); if (v && el) v.textContent = '(' + el.value + '%)'
+    const own = (document.getElementById('itp-qt_head') || {}).value === 'own'
+    const row = document.getElementById('qtp-logo-row'); if (row) row.style.opacity = own ? '1' : '.5'
+    const box = document.getElementById('qtp-preview'), inner = document.getElementById('qtp-preview-inner'); if (!box || !inner || !box.clientWidth) return
+    inner.innerHTML = buildQuotationDoc(qtpSample(), itpState())
+    const k = Math.min(1, box.clientWidth / 794)
+    inner.style.width = '794px'; inner.style.transform = `scale(${k})`; inner.style.transformOrigin = 'top left'
+    box.style.height = Math.ceil(inner.offsetHeight * k) + 'px'
+  }, 120)
+}
+function qtpOpenFull() { const st = itpState(); const q = qtpSample(); printQuotation({ ...q, _set: st }) }
 
 // ─── INVOICE PRINT ─────────────────────────────────────────
 function printInvoice() {

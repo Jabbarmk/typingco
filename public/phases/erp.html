@@ -4713,42 +4713,25 @@ async function viewQuotation(id) {
 
     const disc = parseFloat(q.discount_amt||0)
     document.getElementById('qtv-body').innerHTML = `
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
-        <div>
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);margin-bottom:3px;">Lead / Customer</div>
-          <div style="font-weight:700;font-size:15px;">${q.lead_name||'—'}</div>
-          ${q.lead_company?`<div style="color:var(--fg2);font-size:12px;">${q.lead_company}</div>`:''}
-          ${q.lead_phone?`<div style="color:var(--fg2);font-size:12px;">${q.lead_phone}</div>`:''}
-          ${q.lead_email?`<div style="color:var(--fg2);font-size:12px;">${q.lead_email}</div>`:''}
-        </div>
-        <div style="text-align:right;">
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);margin-bottom:3px;">Issue Date</div>
-          <div style="font-weight:600;">${issue}</div>
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);margin-bottom:3px;margin-top:8px;">Valid Until</div>
-          <div style="font-weight:600;">${valid}</div>
-        </div>
-      </div>
-      <div class="tw"><table>
-        <thead><tr><th>Description</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Unit Price</th><th style="text-align:center;">VAT</th><th style="text-align:right;">Amount</th></tr></thead>
-        <tbody>${lineRows}</tbody>
-      </table></div>
-      <div style="display:flex;justify-content:flex-end;margin-top:12px;">
-        <div style="min-width:240px;">
-          <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;"><span style="color:var(--fg2);">Subtotal</span><span>AED ${parseFloat(q.subtotal||0).toFixed(2)}</span></div>
-          ${disc>0?`<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;"><span style="color:var(--fg2);">Discount</span><span style="color:var(--red);">-AED ${disc.toFixed(2)}</span></div>`:''}
-          <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;"><span style="color:var(--fg2);">VAT (5%)</span><span>AED ${parseFloat(q.vat_amount||0).toFixed(2)}</span></div>
-          <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:17px;font-weight:800;border-top:2px solid var(--border);margin-top:4px;"><span>Total</span><span style="color:var(--accent);">AED ${parseFloat(q.total||0).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></div>
-        </div>
-      </div>
-      ${q.notes?`<div style="margin-top:12px;padding:10px 14px;background:var(--surface2);border-radius:8px;font-size:12px;color:var(--fg2);">${q.notes}</div>`:''}
-      ${q.terms_text?`<div style="margin-top:12px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);margin-bottom:6px;">Terms &amp; Conditions</div><div style="font-size:12px;color:var(--fg2);line-height:1.6;white-space:pre-wrap;">${q.terms_text}</div></div>`:''}
-      ${q.invoice_id?`<div style="margin-top:12px;padding:10px 14px;background:var(--green-light);border-radius:8px;font-size:12px;color:var(--green);font-weight:600;">✓ Invoiced</div>`:''}
-    `
+      ${q.invoice_id?`<div style="margin-bottom:12px;padding:10px 14px;background:var(--green-light);border-radius:8px;font-size:12px;color:var(--green);font-weight:600;">✓ Converted to invoice${q.invoice_number?' '+q.invoice_number:''}</div>`:''}
+      <div id="qtv-doc-wrap" style="background:#e5e7eb;border-radius:12px;padding:20px;overflow:auto;">
+        <div id="qtv-doc" style="width:794px;margin:0 auto;background:#fff;box-shadow:0 4px 24px rgba(0,0,0,.15);">${buildQuotationDoc(q)}</div>
+      </div>`
+    requestAnimationFrame(fitQtViewDoc)
     // store full object for print/whatsapp
     document.getElementById('page-qt-view')._qtData = q
     showQtPage('qt-view')
   } catch(e) { showToast('Failed to load quotation','error') }
 }
+
+// Scale the A4 quotation preview to fit the view page width
+function fitQtViewDoc() {
+  const wrap = document.getElementById('qtv-doc-wrap'), doc = document.getElementById('qtv-doc')
+  if (!wrap || !doc || !wrap.clientWidth) return
+  const room = wrap.clientWidth - 40
+  doc.style.zoom = room < 794 ? (room / 794).toFixed(3) : ''
+}
+window.addEventListener('resize', fitQtViewDoc)
 
 // ── Status update ─────────────────────────────────────────
 async function setQtStatus(status) {

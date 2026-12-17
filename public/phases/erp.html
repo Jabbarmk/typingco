@@ -2227,6 +2227,10 @@ function doLogout() {
                 <button class="btn btn-secondary btn-sm" style="color:var(--red);" onclick="removeLogo()">Remove</button>
               </div>
               <div style="font-size:11px;color:var(--fg3);margin-top:4px;">PNG, JPG, WEBP or SVG. Resized automatically.</div>
+              <div class="form-grid" style="margin-top:12px;">
+                <div class="fg"><label>Logo size on invoices <span id="itp-v-logo_size" style="color:var(--fg3);font-weight:500;"></span></label><input type="range" id="itp-logo_size" min="40" max="200" step="5" oninput="itpPreview()" style="padding:0;"></div>
+                <div class="fg"><label>Logo size on quotations <span id="itp-v-qt_logo_size" style="color:var(--fg3);font-weight:500;"></span></label><input type="range" id="itp-qt_logo_size" min="40" max="200" step="5" oninput="itpPreview()" style="padding:0;"></div>
+              </div>
             </div>
             <div class="form-grid">
               <div class="fg full"><label>PAID stamp</label>
@@ -4784,9 +4788,13 @@ function printQuotation() {
   const issue = q.issue_date  ? new Date(q.issue_date).toLocaleDateString('en-AE',{day:'2-digit',month:'long',year:'numeric'}) : '—'
   const valid = q.valid_until ? new Date(q.valid_until).toLocaleDateString('en-AE',{day:'2-digit',month:'long',year:'numeric'}) : '—'
 
+  const qcfg = { ...INV_DEFAULTS, ...((typeof INV_SET !== 'undefined' && INV_SET.config) || {}) }
+  const qk = Math.min(2, Math.max(0.4, (parseFloat(qcfg.qt_logo_size) || 100) / 100))
+  const qLogo = typeof INV_SET !== 'undefined' && INV_SET.logo ? `<img src="${INV_SET.logo}" alt="logo" style="max-height:${Math.round(56 * qk)}px;max-width:${Math.round(180 * qk)}px;object-fit:contain;display:block;margin-bottom:8px;">` : ''
   document.getElementById('qt-print-area').innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:32px;">
       <div>
+        ${qLogo}
         <div style="font-size:26px;font-weight:800;color:#1d4ed8;letter-spacing:-.02em;">${(window.branchIdentity && branchIdentity(q.branch_id).name) || _SESSION.coname || 'TypinGo'}</div>
         <div style="font-size:12px;color:#6b7280;margin-top:2px;">${(window.branchIdentity && branchIdentity(q.branch_id).branch_name) ? branchIdentity(q.branch_id).address : 'Typing &amp; Document Services'}</div>
       </div>
@@ -5678,7 +5686,7 @@ const INV_DEFAULTS = {
   note_en: 'Kindly check the invoice and documents before leaving the counter',
   note_ar: 'الرجاء التأكد من الفاتورة والمستندات قبل مغادرة الكاونتر',
   footer_promo: '', footer_line: '', stamp_text: 'PAID', company_ar: '', show_stamp: true, stamp_hide_credit: true, show_note: true, show_pay: true,
-  accent: '#1565d8', accent2: '#b85c0f', stamp_size: 60, stamp_x: 0, stamp_y: 0, sign_align: 'left',
+  accent: '#1565d8', accent2: '#b85c0f', logo_size: 100, qt_logo_size: 100, stamp_size: 60, stamp_x: 0, stamp_y: 0, sign_align: 'left',
   lbl_billed_to: 'Billed to:', lbl_service_centre: 'Payment method:', lbl_pay_details: 'Payment Details', pay_details: '', lbl_tax: 'Tax', col_total: 'Amount',
   thanks: 'Thank you for your business!', lbl_signed: 'Authorized Signed',
   col_description: 'Item', col_qty: 'Quantity', col_unit: 'Price', col_net: 'Net', col_vat: 'VAT', col_gross: 'Gross',
@@ -5713,7 +5721,7 @@ const INV_CSS = `
 .bi-head-l{font-weight:600;font-size:12.5px}
 .bi-head-r{text-align:left;font-size:15px;font-weight:600;line-height:1.55;max-width:340px}
 .bi-head-r .bi-co{font-size:16px;text-transform:none}
-.bi-logo img{max-height:110px;max-width:320px;object-fit:contain;display:block}
+.bi-logo img{max-height:calc(110px * var(--logo-k,1));max-width:calc(320px * var(--logo-k,1));object-fit:contain;display:block}
 .bi-logo-ph{font-weight:900;font-size:22px;max-width:300px}
 .bi-title{text-align:center;font-size:36px;font-weight:800;margin:26px 0 16px;font-family:Arial,sans-serif}
 .bi-info{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid #111}
@@ -5764,7 +5772,7 @@ const INV_CSS = `
 /* template 2 — proforma style, solid colour */
 .invtpl-zy{padding:30px 34px 26px;font-size:12.5px;color:#222;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .zy-head{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
-.zy-logo img{max-height:70px;max-width:190px;object-fit:contain;display:block}
+.zy-logo img{max-height:calc(70px * var(--logo-k,1));max-width:calc(190px * var(--logo-k,1));object-fit:contain;display:block}
 .zy-logo-ph{width:66px;height:66px;border-radius:50%;background:var(--ac);color:#fff;font-size:34px;font-weight:700;display:flex;align-items:center;justify-content:center}
 .zy-co{text-align:right;color:#555;line-height:1.5;max-width:300px}
 .zy-conm{color:var(--ac);font-weight:700;font-size:15px;margin-bottom:2px}
@@ -5798,7 +5806,7 @@ const INV_CSS = `
 .invtpl-mt{font-family:'Noto Sans','Segoe UI',Arial,sans-serif;font-size:12px;color:#111;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .mt-body{padding:34px 44px 150px;flex:1;position:relative}
 .mt-top{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
-.mt-logo img{max-height:56px;max-width:170px;object-fit:contain;display:block}
+.mt-logo img{max-height:calc(56px * var(--logo-k,1));max-width:calc(170px * var(--logo-k,1));object-fit:contain;display:block}
 .mt-logo span{font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.04em;display:block;max-width:170px}
 .mt-no{font-size:11.5px;letter-spacing:.04em}
 .mt-title{font-size:68px;font-weight:900;line-height:1;margin:38px 0 22px;letter-spacing:-.01em}
@@ -5825,7 +5833,7 @@ const INV_CSS = `
 .invtpl-bi .bi-head{padding:0 0 14px;align-items:flex-end}
 .invtpl-bi .bi-head-r{font-size:11.5px;font-weight:400;line-height:1.55;color:#333;max-width:380px}
 .invtpl-bi .bi-head-r b{font-weight:600}
-.invtpl-bi .bi-logo img{max-height:84px;max-width:280px}
+.invtpl-bi .bi-logo img{max-height:calc(84px * var(--logo-k,1));max-width:calc(280px * var(--logo-k,1))}
 .invtpl-bi .bi-title{font-size:24px;font-weight:800;letter-spacing:.14em;color:var(--ac);margin:18px 0 12px}
 .invtpl-bi .bx-info{border:1px solid #d5dae2;border-radius:6px;margin-bottom:6px}
 .invtpl-bi .bx-info>div{padding:8px 14px}
@@ -5872,6 +5880,7 @@ function buildInvoiceDoc(inv, set) {
   const L = k => (cfg[k] || INV_DEFAULTS[k] || '')   // an emptied label falls back to its default
   const e = dEsc, aed = n => 'AED ' + (Number(n) || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const logo = set.logo || ''
+  const logoK = Math.min(2, Math.max(0.4, (parseFloat(cfg.logo_size) || 100) / 100))   // Settings → logo size on invoices
   const paid = inv.status === 'posted' && inv.method !== 'customer_credit'
   const stampText = inv.status === 'void' ? 'VOID' : (cfg.stamp_text || 'PAID')
   const showStamp = !!cfg.show_stamp && !inv.no_stamp && inv.status !== 'draft' && (inv.status === 'void' || paid || !cfg.stamp_hide_credit)
@@ -5905,7 +5914,7 @@ function buildInvoiceDoc(inv, set) {
     if (+inv.discount > 0) rowsTot.push(['DISCOUNT', 'الخصم', -inv.discount])
     if (+inv.vat > 0) rowsTot.push(['VAT 5%', 'ضريبة القيمة المضافة', inv.vat])
     return `<style>${INV_CSS}</style>
-<div class="invtpl invtpl-bi" style="--ac:${acBi};--ac-soft:${tint(acBi, 0.09)}">
+<div class="invtpl invtpl-bi" style="--ac:${acBi};--ac-soft:${tint(acBi, 0.09)};--logo-k:${logoK}">
   <div class="bi-head">
     <div class="bi-logo">${logoImg || `<div class="bi-logo-ph">${e(CO.name)}</div>`}</div>
     <div class="bi-head-r">${addr ? addr + '<br>' : ''}${CO.phone ? '<b>Tel:</b> ' + e(CO.phone) + '<br>' : ''}${CO.trn ? '<b>TRN:</b> ' + e(CO.trn) : ''}</div>
@@ -5944,7 +5953,7 @@ function buildInvoiceDoc(inv, set) {
     const nl = t => e(t).replace(/\n/g, '<br>')
     const foot = cfg.footer_line || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'E-mail: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join('  |  ')
     return `<style>${INV_CSS}</style>
-<div class="invtpl invtpl-mt" style="--ac:${ac}">
+<div class="invtpl invtpl-mt" style="--ac:${ac};--logo-k:${logoK}">
   <div class="mt-body">
     <div class="mt-top">
       <div class="mt-logo">${logo ? `<img src="${logo}" alt="logo">` : `<span>${e(CO.name)}</span>`}</div>
@@ -5984,7 +5993,7 @@ function buildInvoiceDoc(inv, set) {
   const statusTxt = inv.status === 'void' ? 'Void' : paid ? 'Paid' : 'Unpaid'
   const t2foot = cfg.footer_line || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'E-mail: ' + CO.email].filter(Boolean).join(' | ')
   return `<style>${INV_CSS}</style>
-<div class="invtpl invtpl-zy" style="--ac:${ac2}">
+<div class="invtpl invtpl-zy" style="--ac:${ac2};--logo-k:${logoK}">
   <div class="zy-head">
     <div class="zy-logo">${logo ? `<img src="${logo}" alt="logo">` : `<div class="zy-logo-ph">${e((CO.name || '?').trim().charAt(0).toUpperCase())}</div>`}</div>
     <div class="zy-co"><div class="zy-conm">${e(CO.name)}</div>${addr ? `<div>${addr}</div>` : ''}${CO.phone ? `<div>${e(CO.phone)}</div>` : ''}${CO.trn ? `<div>TRN: ${e(CO.trn)}</div>` : ''}</div>
@@ -6065,7 +6074,7 @@ async function removeLogo() {
 
 // ── Settings → Invoice Template tab
 const ITP_TEXT = ['company_ar','title_en','title_ar','address_ar','signatory','note_en','note_ar','footer_promo','footer_line','stamp_text',
-  'accent','accent2','pay_details','lbl_pay_details','stamp_size','stamp_x','stamp_y','sign_align','lbl_billed_to','lbl_service_centre','lbl_subtotal','lbl_total','lbl_tax','col_total','thanks','lbl_signed','col_description','col_qty','col_unit','col_net','col_vat','col_gross','generated_en','generated_ar']
+  'accent','accent2','pay_details','lbl_pay_details','logo_size','qt_logo_size','stamp_size','stamp_x','stamp_y','sign_align','lbl_billed_to','lbl_service_centre','lbl_subtotal','lbl_total','lbl_tax','col_total','thanks','lbl_signed','col_description','col_qty','col_unit','col_net','col_vat','col_gross','generated_en','generated_ar']
 function itpResetPos() {
   ;['stamp_size', 'stamp_x', 'stamp_y', 'sign_align'].forEach(k => { const el = document.getElementById('itp-' + k); if (el) el.value = INV_DEFAULTS[k] })
   itpPreview()
@@ -6122,7 +6131,7 @@ function itpPreview() {
   clearTimeout(_itpT)
   _itpT = setTimeout(() => {
     document.querySelectorAll('.itp-card').forEach(c => c.classList.toggle('sel', c.querySelector('input').checked))
-    ;['stamp_size', 'stamp_x', 'stamp_y'].forEach(k => { const el = document.getElementById('itp-' + k), v = document.getElementById('itp-v-' + k); if (el && v) v.textContent = '(' + el.value + (k === 'stamp_size' ? '%' : 'px') + ')' })
+    ;['stamp_size', 'stamp_x', 'stamp_y', 'logo_size', 'qt_logo_size'].forEach(k => { const el = document.getElementById('itp-' + k), v = document.getElementById('itp-v-' + k); if (el && v) v.textContent = '(' + el.value + (/size/.test(k) ? '%' : 'px') + ')' })
     const box = document.getElementById('itp-preview'); if (!box) return
     const set = itpState()
     const sample = { number: 'INV-0123', date: new Date(), customer: 'Sample Customer', customer_trn: '', phone: '0501234567', method: 'card', status: 'posted',

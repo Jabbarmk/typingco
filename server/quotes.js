@@ -37,11 +37,12 @@ async function loadQuote(cid, id, scope = '') {
   const [lines] = await pool.query('SELECT * FROM quotation_lines WHERE quotation_id=? ORDER BY id', [q.id])
   const seller = await sellerIdentity(pool, cid, q.branch_id)
   const co = seller.name ? { ...seller, address: [seller.branch_name, seller.address].filter(Boolean).join(' - ') } : null
-  const [[ins]] = await pool.query('SELECT logo FROM invoice_settings WHERE company_id=?', [cid]).catch(() => [[null]])
-  return { q: { ...q, issue_date: dateOnly(q.issue_date), valid_until: dateOnly(q.valid_until), lines }, co: co || {}, logo: ins && ins.logo || '' }
+  const [[ins]] = await pool.query('SELECT logo, config FROM invoice_settings WHERE company_id=?', [cid]).catch(() => [[null]])
+  let logoSize = 100; try { logoSize = parseFloat(JSON.parse((ins && ins.config) || '{}').qt_logo_size) || 100 } catch (_) {}
+  return { q: { ...q, issue_date: dateOnly(q.issue_date), valid_until: dateOnly(q.valid_until), lines }, co: co || {}, logo: ins && ins.logo || '', logoSize }
 }
 
-export function buildQuotePdf({ q, co, logo }) {
+export function buildQuotePdf({ q, co, logo, logoSize = 100 }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 40, bufferPages: true, info: { Title: `Quotation ${q.quote_number}`, Author: co.name || '' } })
     const chunks = []
@@ -52,23 +53,27 @@ export function buildQuotePdf({ q, co, logo }) {
     const col = { desc: L, qty: L + 262, unit: L + 312, vat: L + 392, amt: L + 432 }   // amt column ends at R
 
     // ── letterhead ──
-    let logoW = 0
+    // logo size from Settings → Invoice template → "Logo size on quotations" (40–200 %)
+    const k = Math.min(2, Math.max(0.4, (+logoSize || 100) / 100)), logoBox = [Math.round(90 * k), Math.round(48 * k)]
+    let logoW = 0, logoH = 0
     try {
       const m = /^data:image\/(png|jpe?g);base64,(.+)$/i.exec(logo || '')
-      if (m) { doc.image(Buffer.from(m[2], 'base64'), L, 40, { fit: [90, 48] }); logoW = 104 }
+      if (m) { doc.image(Buffer.from(m[2], 'base64'), L, 40, { fit: logoBox }); logoW = logoBox[0] + 14; logoH = logoBox[1] }
     } catch (_) { /* unreadable logo: skip it */ }
-    doc.fillColor(ACCENT).font('Helvetica-Bold').fontSize(18).text(latin(co.name || 'Quotation'), L + logoW, 42, { width: 300 })
+    const nameW = Math.max(120, 330 - (L + logoW))
+    doc.fillColor(ACCENT).font('Helvetica-Bold').fontSize(18).text(latin(co.name || 'Quotation'), L + logoW, 42, { width: nameW })
     const meta = [[co.address, co.phone, co.email].filter(Boolean).join('  ·  '), co.trn ? 'TRN: ' + co.trn : ''].filter(Boolean).map(latin).join('\n')
-    doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(meta, L + logoW, doc.y + 2, { width: 290 })
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8.5).text(meta, L + logoW, doc.y + 2, { width: nameW })
+    const headEnd = Math.max(118, 40 + logoH + 12, doc.y + 10)      // a bigger logo pushes the rest down
     doc.fillColor(INK).font('Helvetica-Bold').fontSize(22).text('QUOTATION', 340, 40, { width: R - 340, align: 'right' })
     doc.fillColor(ACCENT).fontSize(11).text(latin(q.quote_number), 340, 66, { width: R - 340, align: 'right' })
     doc.fillColor(MUTED).font('Helvetica').fontSize(9)
       .text(`Issued: ${fmtDate(q.issue_date)}`, 340, 83, { width: R - 340, align: 'right' })
       .text(`Valid until: ${fmtDate(q.valid_until)}`, 340, 96, { width: R - 340, align: 'right' })
-    doc.moveTo(L, 118).lineTo(R, 118).lineWidth(2.5).strokeColor(ACCENT).stroke()
+    doc.moveTo(L, headEnd).lineTo(R, headEnd).lineWidth(2.5).strokeColor(ACCENT).stroke()
 
     // ── bill to ──
-    let y = 132
+    let y = headEnd + 14
     doc.roundedRect(L, y, 260, 74, 6).fill(SOFT)
     doc.fillColor(MUTED).font('Helvetica-Bold').fontSize(7.5).text('QUOTATION FOR', L + 12, y + 10)
     doc.fillColor(INK).font('Helvetica-Bold').fontSize(12).text(latin(q.lead_name || '—'), L + 12, y + 23, { width: 236 })

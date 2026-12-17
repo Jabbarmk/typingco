@@ -56,7 +56,7 @@ export function registerInvoiceSettings(app) {
     if (b.config && typeof b.config === 'object') {
       const next = { ...config }
       for (const [k, max] of Object.entries(TEXT_FIELDS)) if (typeof b.config[k] === 'string') next[k] = b.config[k].slice(0, max)
-      for (const [nk, lo, hi] of [['stamp_size', 20, 150], ['stamp_x', -400, 400], ['stamp_y', -300, 300]]) {
+      for (const [nk, lo, hi] of [['stamp_size', 20, 150], ['stamp_x', -400, 400], ['stamp_y', -300, 300], ['logo_size', 40, 200], ['qt_logo_size', 40, 200]]) {
         const v = parseFloat(b.config[nk]); if (!isNaN(v)) next[nk] = Math.min(hi, Math.max(lo, v))
       }
       if (['left', 'center', 'right'].includes(b.config.sign_align)) next.sign_align = b.config.sign_align

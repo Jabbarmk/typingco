@@ -61,15 +61,24 @@
       : '<b>Reminders are one click away.</b> Press <b>WhatsApp</b> on a row and the message opens ready to send. To send them <b>automatically</b>, connect a WhatsApp Business account: set <code>WHATSAPP_TOKEN</code> and <code>WHATSAPP_PHONE_ID</code> for the server and create an approved message template named <code>document_expiry_reminder</code> (4 variables: customer, document, expiry date, company).'
 
     const q = ($('rn-search').value || '').toLowerCase()
+    const coOf = r => r.employer_name || (r.customer_type === 'company' ? r.customer_name || '' : '')
+    const cs = $('rn-company')
+    if (cs) {
+      const cur = cs.value, names = [...new Set(all.map(coOf).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+      cs.innerHTML = '<option value="">All companies</option>' + names.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('')
+      cs.value = names.includes(cur) ? cur : ''
+    }
+    const coF = cs ? cs.value : ''
     const rows = all.filter(r => {
+      if (coF && coOf(r) !== coF) return false
       if (RN_FILTER === 'expired' && r.days_left >= 0) return false
       if (['7', '30', '90'].includes(RN_FILTER) && !(r.days_left >= 0 && r.days_left <= +RN_FILTER)) return false
-      return !q || (r.customer_name || '').toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q)
+      return !q || (r.customer_name || '').toLowerCase().includes(q) || (r.name || '').toLowerCase().includes(q) || (r.employer_name || '').toLowerCase().includes(q)
     })
     $('rn-tbody').innerHTML = rows.length ? rows.map(r => {
       const [lbl, cls] = rnStatus(r.days_left)
       return `<tr>
-        <td><strong>${esc(r.customer_name || '—')}</strong></td>
+        <td>${r.employer_name ? `<strong>${esc(r.employer_name)}</strong> / ${esc(r.customer_name || '')}` : `<strong>${esc(r.customer_name || '—')}</strong>`}</td>
         <td>${esc(r.name)}</td>
         <td>${dOnly(r.expires_at)}</td>
         <td><span class="badge ${cls}">${lbl}</span></td>
@@ -370,7 +379,7 @@
     const out = []
     rn.forEach(r => out.push({
       type: 'renewal', key: `r:${r.id}:${r.expires_at}`, ttl: WEEK, urgency: r.days_left < 0 ? 0 : r.days_left <= 7 ? 1 : 3,
-      title: r.customer_name || 'Customer', detail: `${r.name} — ${r.days_left < 0 ? `expired ${-r.days_left} day${r.days_left === -1 ? '' : 's'} ago` : r.days_left === 0 ? 'expires today' : `expires in ${r.days_left} day${r.days_left === 1 ? '' : 's'}`}`,
+      title: (r.employer_name ? r.employer_name + ' / ' : '') + (r.customer_name || 'Customer'), detail: `${r.name} — ${r.days_left < 0 ? `expired ${-r.days_left} day${r.days_left === -1 ? '' : 's'} ago` : r.days_left === 0 ? 'expires today' : `expires in ${r.days_left} day${r.days_left === 1 ? '' : 's'}`}`,
       meta: `Expiry ${dOnly(r.expires_at)}`, phone: r.wa_phone, rawPhone: r.phone, message: r.message, docId: r.id, customerId: r.customer_id,
       serverSent: !!(r.last_reminded_at && Date.now() - new Date(r.last_reminded_at).getTime() < WEEK) }))
     ;(pend.customers || []).forEach(c => out.push({

@@ -15,7 +15,7 @@
   // used only until the real list arrives from the server (or if it cannot be reached)
   const OPERATOR = ['pos', 'quotations', 'sales_view', 'customers_view', 'customers_edit', 'applications', 'documents_view', 'documents_edit', 'renewals', 'cash_own']
   const PAGE_PERM = {
-    pos: ['pos'], quotations: ['quotations'], sales: ['sales_view'], customers: ['customers_view'], services: ['services_edit'], applications: ['applications'],
+    pos: ['pos'], quotations: ['quotations'], sales: ['sales_view'], customers: ['customers_view'], companies: ['customers_view'], services: ['services_edit'], applications: ['applications'],
     documents: ['documents_view'], renewals: ['renewals'], notifications: ['renewals'], accounting: ['accounting'], expenses: ['expenses', 'accounting'], vat: ['vat'], reports: ['reports'],
     profit: ['profit'], cashstaff: ['cash_own', 'staff_report'], einvoice: ['einvoice'], settings: ['settings', 'users_manage', 'branches_manage'],
   }

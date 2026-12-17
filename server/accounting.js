@@ -177,6 +177,51 @@ export async function syncInvoiceJournal(cid, invoiceId) {
   finally { conn.release() }
 }
 
+// ─── Auto-posting: company payments and opening balances ──────────────────────
+// payment received on a company's account: Dr Cash (cash) / Bank (transfer, cheque, card)   Cr Accounts Receivable
+export async function syncPaymentJournal(cid, paymentId) {
+  const conn = await pool.getConnection()
+  try {
+    await conn.beginTransaction()
+    await removeSource(conn, cid, 'payment', paymentId)
+    const [[p]] = await conn.query(
+      "SELECT p.*, DATE_FORMAT(p.pay_date,'%Y-%m-%d') AS d, c.name AS cust FROM customer_payments p LEFT JOIN customers c ON c.id=p.customer_id WHERE p.id=? AND p.company_id=?", [paymentId, cid])
+    if (p && num(p.amount) > 0) {
+      const { byCode } = await acctMap(cid, conn)
+      const amt = r2(num(p.amount))
+      await postJournal(conn, cid, {
+        date: p.d, reference: p.receipt_no, source_type: 'payment', source_id: paymentId, branch_id: p.branch_id,
+        description: `Payment ${p.receipt_no} — ${p.cust || 'company'} (${String(p.method).replace('_', ' ')})`,
+        lines: [{ account_id: byCode[p.method === 'cash' ? '1100' : '1110'].id, debit: amt }, { account_id: byCode['1200'].id, credit: amt }],
+      })
+    }
+    await conn.commit()
+  } catch (e) { await conn.rollback(); console.error('syncPaymentJournal:', e.message) }
+  finally { conn.release() }
+}
+export async function removePaymentJournal(cid, paymentId) { await removeSource(pool, cid, 'payment', paymentId) }
+// a company's opening balance: Dr Accounts Receivable   Cr Owner Equity
+export async function syncOpeningJournal(cid, customerId) {
+  const conn = await pool.getConnection()
+  try {
+    await conn.beginTransaction()
+    await removeSource(conn, cid, 'opening', customerId)
+    const [[c]] = await conn.query("SELECT name, branch_id, opening_balance, DATE_FORMAT(COALESCE(opening_date, DATE(created_at)),'%Y-%m-%d') AS d FROM customers WHERE id=? AND company_id=?", [customerId, cid])
+    const amt = c ? r2(num(c.opening_balance)) : 0
+    if (amt) {
+      const { byCode } = await acctMap(cid, conn)
+      const ar = byCode['1200'].id, eq = byCode['3100'].id
+      await postJournal(conn, cid, {
+        date: c.d, reference: 'OPENING', source_type: 'opening', source_id: customerId, branch_id: c.branch_id,
+        description: `Opening balance — ${c.name}`,
+        lines: amt > 0 ? [{ account_id: ar, debit: amt }, { account_id: eq, credit: amt }] : [{ account_id: eq, debit: -amt }, { account_id: ar, credit: -amt }],
+      })
+    }
+    await conn.commit()
+  } catch (e) { await conn.rollback(); console.error('syncOpeningJournal:', e.message) }
+  finally { conn.release() }
+}
+
 // ─── Auto-posting: expenses ─────────────────────────────────────────────────
 // Dr Expense (+ VAT Input)   Cr Cash
 const EXP_CODE = { rent: '5100', salar: '5200', salary: '5200', utilit: '5300', office: '5400', stationery: '5400', govern: '5500', govt: '5500' }

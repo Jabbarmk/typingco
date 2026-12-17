@@ -60,12 +60,14 @@ async function sendWhatsAppTemplate(phone, vars) {
 const RENEWAL_SQL = `
   SELECT d.id, d.name, d.file_path AS file_name, DATE_FORMAT(d.expires_at,'%Y-%m-%d') AS expires_at,
          d.customer_id, c.name AS customer_name, c.phone, d.last_reminded_at, d.reminder_count,
+         c.customer_type, c.parent_id, pc.name AS employer_name,
          DATEDIFF(d.expires_at, CURDATE()) AS days_left,
          CASE WHEN b.name IS NOT NULL AND (SELECT COUNT(*) FROM branches x WHERE x.company_id=d.company_id AND x.is_active=1) > 1
               THEN CONCAT(co.name, ' – ', b.name) ELSE co.name END AS company_name,
          b.phone AS branch_phone
   FROM documents d
   LEFT JOIN customers c  ON c.id = d.customer_id
+  LEFT JOIN customers pc ON pc.id = c.parent_id
   LEFT JOIN companies co ON co.id = d.company_id
   LEFT JOIN branches b   ON b.id = d.branch_id`
 
@@ -390,25 +392,42 @@ export function registerOps(app) {
   // What customers still owe: credit sales not yet covered by receipts booked to Accounts Receivable
   app.get('/api/:cid/reports/pending', async (req, res) => {
     const cid = req.params.cid
+    // a company's credit sales (billed to it, or to one of its staff) count under the company
     const [inv] = await pool.query(
-      `SELECT COALESCE(i.customer_id,0) AS customer_id, COALESCE(MAX(i.customer_name),'Walk-in') AS name, SUM(i.total) AS billed,
+      `SELECT COALESCE(i.bill_company_id, c.parent_id, i.customer_id, 0) AS customer_id,
+              COALESCE(MAX(IF(i.bill_company_id IS NOT NULL, i.company_name, NULL)), MAX(pc.name), MAX(i.customer_name), 'Walk-in') AS name, SUM(i.total) AS billed,
               MIN(DATE_FORMAT(i.issue_date,'%Y-%m-%d')) AS oldest, MAX(DATEDIFF(CURDATE(), i.issue_date)) AS age_days, COUNT(*) AS invoices,
-              MAX(c.phone) AS phone
-       FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id
+              MAX(COALESCE(pc.phone, c.phone)) AS phone
+       FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id LEFT JOIN customers pc ON pc.id=COALESCE(i.bill_company_id, c.parent_id)
        WHERE i.company_id=?${bsql(req, 'i.branch_id')} AND i.status='posted' AND i.payment_method='customer_credit'
-       GROUP BY COALESCE(i.customer_id,0), LOWER(COALESCE(i.customer_name,''))`, [cid])
+       GROUP BY COALESCE(i.bill_company_id, c.parent_id, i.customer_id, 0), IF(COALESCE(i.bill_company_id, c.parent_id, i.customer_id) IS NULL, LOWER(COALESCE(i.customer_name,'')), '')`, [cid])
+    // companies with an opening balance but no credit sale yet
+    const [opn] = await pool.query(
+      `SELECT id AS customer_id, name, phone, opening_balance, DATE_FORMAT(COALESCE(opening_date, DATE(created_at)),'%Y-%m-%d') AS d
+         FROM customers WHERE company_id=? AND opening_balance<>0${cbsql(req, 'branch_id')}`, [cid])
+    const [cp] = await pool.query(
+      `SELECT customer_id, SUM(amount) AS paid FROM customer_payments WHERE company_id=?${bsql(req, 'branch_id')} GROUP BY customer_id`, [cid])
+    const cpaid = new Map(cp.map(r => [r.customer_id, num(r.paid)]))
+    const rows = inv.map(r => ({ ...r, billed: num(r.billed) }))
+    opn.forEach(o => {
+      let r = rows.find(x => x.customer_id === o.customer_id)
+      if (!r) { r = { customer_id: o.customer_id, name: o.name, billed: 0, oldest: o.d, age_days: Math.max(0, Math.round((Date.now() - new Date(o.d + 'T00:00:00')) / 864e5)), invoices: 0, phone: o.phone }; rows.push(r) }
+      r.billed += num(o.opening_balance)
+      if (o.d && (!r.oldest || o.d < r.oldest)) r.oldest = o.d
+    })
     const [rec] = await pool.query(
       `SELECT LOWER(TRIM(v.party)) AS party, SUM(v.amount) AS paid FROM cash_vouchers v
        JOIN chart_of_accounts a ON a.id=v.account_id
        WHERE v.company_id=?${bsql(req, 'v.branch_id')} AND v.type='bank_receipt' AND a.code='1200' GROUP BY LOWER(TRIM(v.party))`, [cid])
     const paid = new Map(rec.map(r => [r.party, num(r.paid)]))
     let unmatched = rec.reduce((a, r) => a + num(r.paid), 0)
-    const customers = inv.map(r => {
+    const customers = rows.map(r => {
       const key = String(r.name || '').toLowerCase().trim()
-      const p = paid.get(key) || 0
+      let p = paid.get(key) || 0
       if (paid.has(key)) unmatched -= p
-      return { customer_id: r.customer_id, name: r.name, invoices: r.invoices, billed: r2(num(r.billed)), paid: r2(p),
-        balance: r2(num(r.billed) - p), oldest: r.oldest, age_days: r.age_days, phone: r.phone || null, wa_phone: waPhone(r.phone) }
+      p += cpaid.get(r.customer_id) || 0      // payments received on the company's account
+      return { customer_id: r.customer_id, name: r.name, invoices: r.invoices, billed: r2(r.billed), paid: r2(p),
+        balance: r2(r.billed - p), oldest: r.oldest, age_days: r.age_days, phone: r.phone || null, wa_phone: waPhone(r.phone) }
     }).filter(c => c.balance > 0.004).sort((a, b) => b.balance - a.balance)
     const bucket = (lo, hi) => r2(customers.filter(c => c.age_days >= lo && c.age_days <= hi).reduce((a, c) => a + c.balance, 0))
     res.json({

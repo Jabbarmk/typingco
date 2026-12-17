@@ -159,6 +159,7 @@ img, svg { max-width: 100%; }
 .nav-item[onclick*="'cashstaff'"]    { --ic: #CA8A04; }
 .nav-item[onclick*="'einvoice'"]     { --ic: #0F766E; }
 .nav-item[onclick*="'expenses'"]     { --ic: #DC2626; }
+.nav-item[onclick*="'companies'"]    { --ic: #7C3AED; }
 .nav-item[onclick*="'settings'"]     { --ic: #475569; }
 .nav-badge {
   margin-left: auto; background: #ef4444; color: #fff;
@@ -795,6 +796,10 @@ body.on-pos .sale-bar { display: flex; }
         <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
         <span>Customers</span>
       </button>
+      <button class="nav-item" onclick="nav('companies',this)">
+        <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="14" rx="2"/><path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/><line x1="3" y1="13" x2="21" y2="13"/></svg>
+        <span>Companies</span>
+      </button>
     </div>
   </div>
   <div class="nav-group" data-group="services" style="--gc:#D97706;">
@@ -917,7 +922,7 @@ function doLogout() {
   catch(e) { try { localStorage.removeItem('alnoor_session'); } catch(_){} window.location.reload(); }
 }
 </script>
-<script src="roles.js?v=2"></script>
+<script src="roles.js?v=3"></script>
 
 <!-- STICKY SALE BAR (mobile) -->
 <div class="sale-bar" id="sale-bar">
@@ -1099,6 +1104,15 @@ function doLogout() {
           </div>
         </div>
       </div>
+      <div class="card needs-renewals" style="margin-top:16px;">
+        <div class="card-header"><span class="card-title">⚠ Documents expiring within a month</span><button class="btn btn-secondary btn-sm" onclick="nav('renewals')">All renewals</button></div>
+        <div class="tw">
+          <table>
+            <thead><tr><th>Company / Employee</th><th>Document</th><th>Expiry</th><th>Status</th></tr></thead>
+            <tbody id="dash-expiry"><tr><td colspan="4" style="text-align:center;color:var(--fg3);padding:18px;">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <!-- POS PAGE -->
@@ -1276,6 +1290,7 @@ function doLogout() {
           <input type="date" value="2026-11-01" style="width:auto;font-size:12px;padding:6px 10px;">
           <input type="date" value="2026-11-09" style="width:auto;font-size:12px;padding:6px 10px;">
           <select style="width:auto;font-size:12px;padding:6px 10px;"><option>All Status</option><option>Paid</option><option>Partial</option><option>Unpaid</option><option>Draft</option></select>
+          <select id="sales-company" onchange="refreshSales()" style="width:auto;font-size:12px;padding:6px 10px;max-width:220px;"><option value="">All companies</option></select>
           <button class="btn btn-secondary btn-sm needs-sales_delete" id="sales-deleted-btn" onclick="toggleDeletedSales()">🗑 Deleted</button>
           <button class="btn btn-primary btn-sm" onclick="nav('pos',document.querySelectorAll('.nav-item')[1])">+ New Sale</button>
         </div>
@@ -1295,6 +1310,7 @@ function doLogout() {
     </div>
 
     <!-- CUSTOMERS PAGE -->
+    <div class="page" id="page-companies"></div>
     <div class="page" id="page-customers">
       <!-- Stats row -->
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px;" id="cust-stat-row">
@@ -1470,6 +1486,7 @@ function doLogout() {
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
         <div class="search-bar"><svg width="13" height="13" fill="none" stroke="var(--fg3)" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" placeholder="Search documents…" oninput="filterDocs(this.value)"></div>
         <div style="display:flex;gap:8px;">
+          <select onchange="filterDocs()" id="doc-company-filter" style="font-size:12px;padding:6px 10px;max-width:220px;"><option value="">All companies</option></select>
           <select onchange="filterDocs()" id="doc-status-filter" style="font-size:12px;padding:6px 10px;">
             <option value="">All Status</option>
             <option>Valid</option>
@@ -1525,6 +1542,7 @@ function doLogout() {
           <button class="ops-chip" data-f="90" onclick="setRnFilter('90',this)">Within 90 days</button>
         </div>
         <div style="display:flex;gap:8px;">
+          <select id="rn-company" onchange="renderRenewals()" style="width:auto;font-size:12px;padding:6px 10px;max-width:220px;"><option value="">All companies</option></select>
           <div class="search-bar"><svg width="13" height="13" fill="none" stroke="var(--fg3)" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input type="text" id="rn-search" placeholder="Search customer or document…" oninput="renderRenewals()"></div>
           <button class="btn btn-secondary btn-sm" onclick="openReminderLog()">Reminder history</button>
         </div>
@@ -2702,7 +2720,8 @@ function doLogout() {
         <input type="file" id="nc-photo-cam" accept="image/*" capture="user" hidden onchange="pickCustPhoto(this)">
       </div>
       <div class="form-grid">
-        <div class="fg"><label>Customer Type</label><select id="nc-type"><option value="individual">👤 Individual</option><option value="company">🏢 Company</option><option value="freelancer">⭐ Freelancer</option></select></div>
+        <div class="fg" id="nc-parent-wrap"><label>Employer company <small>(if staff of a company)</small></label><select id="nc-parent"></select></div>
+        <div class="fg"><label>Customer Type</label><select id="nc-type" onchange="ncParentShow()"><option value="individual">👤 Individual</option><option value="company">🏢 Company</option><option value="freelancer">⭐ Freelancer</option></select></div>
         <div class="fg"><label>Customer Code</label><input id="nc-code" value="C-0007" readonly style="background:var(--surface2);"></div>
         <div class="fg"><label>Full Name *</label><input id="nc-name" placeholder="e.g. Mohammed Al Ali"></div>
         <div class="fg"><label>Mobile / WhatsApp</label><input id="nc-phone" placeholder="+971 5X XXX XXXX" type="tel"></div>
@@ -3729,17 +3748,25 @@ async function loadDocuments() {
   }
 }
 
+// the company a document belongs to: the employee's employer, or the company's own document
+function docCompany(d) { return d.employer_name || (d.customer_type === 'company' ? d.customer_name || '' : '') }
 function renderDocs() {
   const tbody = document.getElementById('doc-tbody')
+  const cf = document.getElementById('doc-company-filter')
+  if (cf) {
+    const cur = cf.value, names = [...new Set(DOCS.map(docCompany).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+    cf.innerHTML = '<option value="">All companies</option>' + names.map(n => `<option value="${dEsc(n)}">${dEsc(n)}</option>`).join('')
+    cf.value = names.includes(cur) ? cur : ''
+  }
   if (!DOCS.length) {
     tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--fg3);padding:28px;">No documents uploaded yet</td></tr>'
   } else {
     tbody.innerHTML = DOCS.map(d => {
       const st = docStatus(d), [tl, tc] = docTypeBadge(d.name)
       const size = d.file_size ? ` · ${Math.max(1, Math.round(d.file_size / 1024))}KB` : ''
-      return `<tr data-id="${d.id}">
+      return `<tr data-id="${d.id}" data-co="${dEsc(docCompany(d))}">
         <td><strong>${docEsc(d.name)}</strong>${d.doc_number ? `<div style="font-size:11.5px;font-family:monospace;color:var(--fg2);margin-top:1px;">${docEsc(d.doc_number)}</div>` : ''}${d.file_name ? `<div style="font-size:10px;color:var(--fg3);">${docEsc(d.file_name)}${size}</div>` : ''}</td>
-        <td>${docEsc(d.customer_name || '—')}</td>
+        <td>${d.employer_name ? `<span style="font-weight:600;">${docEsc(d.employer_name)}</span> / ` : ''}${docEsc(d.customer_name || '—')}</td>
         <td><span class="badge ${tc}">${tl}</span></td>
         <td>${docDate(d.created_at)}</td>
         <td>${docDate(d.expires_at)}</td>
@@ -3849,11 +3876,13 @@ function updateDocStats() {
 function filterDocs(q) {
   const query = (q || document.querySelector('#page-documents .search-bar input').value || '').toLowerCase();
   const statusF = document.getElementById('doc-status-filter').value;
+  const coF = (document.getElementById('doc-company-filter') || {}).value || '';
   document.querySelectorAll('#page-documents table tbody tr').forEach(r => {
     const text = r.textContent.toLowerCase();
     const matchQ = !query || text.includes(query);
     const matchS = !statusF || text.includes(statusF.toLowerCase());
-    r.style.display = matchQ && matchS ? '' : 'none';
+    const matchC = !coF || r.dataset.co === coF;
+    r.style.display = matchQ && matchS && matchC ? '' : 'none';
   });
 }
 
@@ -3960,6 +3989,7 @@ async function saveNewCustomer() {
     id_expiry: document.getElementById('nc-idexp').value || null,
     user_id: _SESSION.uid || null,
   };
+  { const pe = document.getElementById('nc-parent'); data.parent_id = data.customer_type === 'company' || !pe ? null : (parseInt(pe.value) || null) }
   _savingCust = true
   try {
     if (_custEditId) {
@@ -3972,6 +4002,7 @@ async function saveNewCustomer() {
       closeModal('new-customer-modal')
       clearCustForm()
       showToast('Customer updated — ' + name)
+      if (window.Companies) Companies.reloadIfOpen()
       return
     }
     const saved = await apiFetch(`/${CID}/customers`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data) });
@@ -3985,6 +4016,7 @@ async function saveNewCustomer() {
     if (pickForApp) { populateAppCustomerDropdown(); document.getElementById('na-customer').value = String(saved.id) }
     if (_cbAfterNew) { cbSet(_cbAfterNew, { name: saved.name, phone: saved.phone || '', custId: saved.id }); _cbAfterNew = null }
     clearCustForm()
+    if (window.Companies) Companies.reloadIfOpen()
   } catch(e) {
     let msg = e.message; try { msg = JSON.parse(msg).error || msg } catch(_) {}
     showToast('Could not save customer: ' + msg, 'error');
@@ -4095,7 +4127,7 @@ function nav(id, btn) {
   // highlight the sidebar item for this page (looked up by page, so it is right even when a button passes the wrong item)
   const navBtn = document.querySelector(`.nav-item[onclick^="nav('${id}'"]`) || btn
   if (navBtn) { navBtn.classList.add('active'); revealNavItem(navBtn) }
-  const titles = { expenses:'Expenses', dashboard:'Dashboard', pos:'Billing', quotations:'Quotations', sales:'Sales & Invoices', customers:'Customers', services:'Services', applications:'Applications', documents:'Documents', renewals:'Renewal Reminders', notifications:'Notifications', profit:'Profit', cashstaff:'Cash & Staff', accounting:'Accounting', vat:'VAT / Tax', reports:'Reports', einvoice:'E-Invoice (UAE FTA)', settings:'Settings' };
+  const titles = { companies:'Companies', expenses:'Expenses', dashboard:'Dashboard', pos:'Billing', quotations:'Quotations', sales:'Sales & Invoices', customers:'Customers', services:'Services', applications:'Applications', documents:'Documents', renewals:'Renewal Reminders', notifications:'Notifications', profit:'Profit', cashstaff:'Cash & Staff', accounting:'Accounting', vat:'VAT / Tax', reports:'Reports', einvoice:'E-Invoice (UAE FTA)', settings:'Settings' };
   document.getElementById('page-title').textContent = titles[id] || id;
   document.getElementById('page-mtitle').textContent = titles[id] || id;
   uiAfterNav(id);
@@ -4105,6 +4137,7 @@ function nav(id, btn) {
   if (id === 'settings')   { loadSettings(); loadEInvSettings(); if (typeof settingsFirstTab === 'function') settingsFirstTab(); }
   if (id === 'accounting')   loadAccounting();
   if (id === 'expenses')     loadExpenses();
+  if (id === 'companies')    { if (window.Companies) Companies.load() }
   if (id === 'applications') loadApplications();
   if (id === 'services')     loadServicesPage();
   if (id === 'quotations')   loadQuotations();
@@ -4150,6 +4183,7 @@ function openModal(id) {
     const code = document.getElementById('nc-code')
     if (code) code.value = 'C-' + String(((typeof CUSTOMERS !== 'undefined' && CUSTOMERS.length) ? Math.max(...CUSTOMERS.map(c => c.id || 0)) : 0) + 1).padStart(4, '0')
     document.getElementById('nc-title').textContent = 'New Customer'
+    if (typeof ncFillParents === 'function') ncFillParents('')
     document.getElementById('nc-save-btn').textContent = 'Save Customer'
     if (typeof initCustPhoto === 'function') initCustPhoto(null)
   }
@@ -4897,23 +4931,10 @@ const QT_CSS = `
 @media print{.qtd{width:210mm;min-height:296mm;margin:0}}
 `
 // One A4 quotation page: logo on the left, company details on the right (same look as the invoices)
-function buildQuotationDoc(q, set) {
-  set = set || q._set || (typeof INV_SET !== 'undefined' ? INV_SET : { config: {} })   // _set: unsaved settings (Settings → Quotation Template preview)
-  const cfg = { ...INV_DEFAULTS, ...(set.config || {}) }
-  const CO = window.branchIdentity ? branchIdentity(q.branch_id) : COMPANY
-  const logo = set.logo || ''
-  const ac = /^#[0-9a-f]{6}$/i.test(cfg.qt_accent) ? cfg.qt_accent : '#111111'
-  const soft = '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(ac.substr(i, 2), 16)) * 0.08).toString(16).padStart(2, '0')).join('')
-  const k = Math.min(2, Math.max(0.4, (parseFloat(cfg.qt_logo_size) || 100) / 100))
+// Letterhead for quotations, statements and receipts: the selected invoice template's header (same logo size),
+// or the quotation letterhead (Settings → Quotation Template → Header). Needs QT_CSS on the page.
+function docHeadHtml(cfg, set, CO, logo) {
   const e = dEsc, br = t => e(t).replace(/\r?\n/g, '<br>')
-  const aed = v => 'AED ' + (Number(v) || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  const fmtD = v => { const y = ymdOf(v); return y ? new Date(y + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—' }
-  const vatLbl = { S: '5%', Z: '0%', E: 'Exempt', O: 'Govt fee' }
-  const vatCol = cfg.qt_vatcol !== false
-  const lines = (q.lines || []).map((l, i) => `<tr><td class="n">${i + 1}</td><td>${e(l.description)}</td><td class="c">${+l.quantity % 1 ? (+l.quantity).toFixed(2) : +l.quantity}</td><td class="r">${aed(l.unit_price)}</td>${vatCol ? `<td class="c">${vatLbl[l.vat_category] || e(l.vat_category)}</td>` : ''}<td class="r"><b>${aed(l.line_amount)}</b></td></tr>`).join('')
-  const disc = +q.discount_amt || 0
-  const foot = cfg.qt_footer || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'Email: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join('  |  ')
-  const toName = q.lead_name && q.lead_name !== q.lead_company ? q.lead_name : ''
   const coLines = `${CO.address ? br(String(CO.address).trim()) + '<br>' : ''}${CO.phone ? 'Tel: ' + e(CO.phone) + '<br>' : ''}${CO.email ? e(CO.email) + '<br>' : ''}${CO.trn ? 'TRN: ' + e(CO.trn) : ''}`
   // header: the selected invoice template's own header (same logo size), or the quotation letterhead
   let head
@@ -4934,6 +4955,27 @@ function buildQuotationDoc(q, set) {
     <div class="qtd-co"><div class="nm">${e(CO.name || '')}</div>${coLines}</div>
   </div>`
   }
+  return head
+}
+function buildQuotationDoc(q, set) {
+  set = set || q._set || (typeof INV_SET !== 'undefined' ? INV_SET : { config: {} })   // _set: unsaved settings (Settings → Quotation Template preview)
+  const cfg = { ...INV_DEFAULTS, ...(set.config || {}) }
+  const CO = window.branchIdentity ? branchIdentity(q.branch_id) : COMPANY
+  const logo = set.logo || ''
+  const ac = /^#[0-9a-f]{6}$/i.test(cfg.qt_accent) ? cfg.qt_accent : '#111111'
+  const soft = '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(ac.substr(i, 2), 16)) * 0.08).toString(16).padStart(2, '0')).join('')
+  const k = Math.min(2, Math.max(0.4, (parseFloat(cfg.qt_logo_size) || 100) / 100))
+  const e = dEsc, br = t => e(t).replace(/\r?\n/g, '<br>')
+  const aed = v => 'AED ' + (Number(v) || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const fmtD = v => { const y = ymdOf(v); return y ? new Date(y + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—' }
+  const vatLbl = { S: '5%', Z: '0%', E: 'Exempt', O: 'Govt fee' }
+  const vatCol = cfg.qt_vatcol !== false
+  const lines = (q.lines || []).map((l, i) => `<tr><td class="n">${i + 1}</td><td>${e(l.description)}</td><td class="c">${+l.quantity % 1 ? (+l.quantity).toFixed(2) : +l.quantity}</td><td class="r">${aed(l.unit_price)}</td>${vatCol ? `<td class="c">${vatLbl[l.vat_category] || e(l.vat_category)}</td>` : ''}<td class="r"><b>${aed(l.line_amount)}</b></td></tr>`).join('')
+  const disc = +q.discount_amt || 0
+  const foot = cfg.qt_footer || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'Email: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join('  |  ')
+  const toName = q.lead_name && q.lead_name !== q.lead_company ? q.lead_name : ''
+  const coLines = `${CO.address ? br(String(CO.address).trim()) + '<br>' : ''}${CO.phone ? 'Tel: ' + e(CO.phone) + '<br>' : ''}${CO.email ? e(CO.email) + '<br>' : ''}${CO.trn ? 'TRN: ' + e(CO.trn) : ''}`
+  const head = docHeadHtml(cfg, set, CO, logo)
   return `<style>${QT_CSS}</style>
 <div class="qtd" style="--ac:${ac};--ac-soft:${soft};--logo-k:${k}">
   ${head}
@@ -6859,7 +6901,20 @@ async function deleteServicePermanent(id, name) {
 }
 
 // ─── CUSTOMER EDIT/DELETE ─────────────────────────────────────
+// Customer form → "Employer company": the companies saved for this business
+function ncFillParents(val, selfId) {
+  const sel = document.getElementById('nc-parent'); if (!sel) return
+  const cos = (CUSTOMERS || []).filter(c => c.customer_type === 'company' && c.id !== selfId).sort((a, b) => String(a.name).localeCompare(b.name))
+  sel.innerHTML = '<option value="">— None (individual) —</option>' + cos.map(c => `<option value="${c.id}">${dEsc(c.name)}</option>`).join('')
+  sel.value = val ? String(val) : ''
+  ncParentShow()
+}
+function ncParentShow() {
+  const w = document.getElementById('nc-parent-wrap'), t = document.getElementById('nc-type')
+  if (w && t) w.style.display = t.value === 'company' ? 'none' : ''
+}
 async function editCustomer(id) {
+  if (!CUSTOMERS.length) { try { CUSTOMERS = await apiFetch(`/${CID}/customers`) } catch (_) {} }
   const c = CUSTOMERS.find(x => x.id === id)
   if (!c) return
   // Reuse the full customer form (same fields as "Add Customer") in edit mode
@@ -6878,6 +6933,7 @@ async function editCustomer(id) {
   document.getElementById('nc-scan-status').innerHTML = ''
   set('nc-trn', c.trn)
   set('nc-notes', c.notes)
+  ncFillParents(c.parent_id || '', c.id)
   document.getElementById('nc-title').textContent = 'Edit Customer'
   document.getElementById('nc-save-btn').textContent = 'Save Changes'
   initCustPhoto(c)
@@ -7047,6 +7103,7 @@ function filterCustomersPage() {
 const custPhotoUrl = c => `/api/${CID}/customers/${c.id}/photo?v=${c.photo_version || 0}`
 const custPhotoImg = c => `<img class="cust-photo" src="${custPhotoUrl(c)}" alt="" loading="lazy">`
 
+function custEmployer(c) { const p = c && c.parent_id && (CUSTOMERS || []).find(x => x.id === c.parent_id); return p ? p.name : '' }
 function renderCustomersPage(customers) {
   // Update stats
   const all  = CUSTOMERS.length
@@ -7071,7 +7128,7 @@ function renderCustomersPage(customers) {
             <div class="cust-card-avatar" style="background:${cfg.bg};color:${cfg.color};overflow:hidden;">${c.has_photo ? custPhotoImg(c) : initials}</div>
             <div class="cust-card-info">
               <div style="font-size:14px;font-weight:700;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
-              <div style="font-size:11px;color:var(--fg3);margin-top:1px;">${code}</div>
+              <div style="font-size:11px;color:var(--fg3);margin-top:1px;">${code}${c.parent_id ? ' · 🏢 ' + dEsc(custEmployer(c)) : ''}</div>
             </div>
             <span class="badge ${cfg.badge}" style="margin-left:auto;flex-shrink:0;">${cfg.icon} ${cfg.label}</span>
           </div>
@@ -7124,7 +7181,9 @@ function quickBillCustomer(id) {
   const c = CUSTOMERS.find(x => x.id === id)
   if (!c) return
   nav('pos', document.querySelector('.nav-item[onclick*="pos"]'))
-  cbSet('pos', c.customer_type === 'company' ? { company: c.name, companyId: c.id } : { name: c.name, phone: c.phone || '', custId: c.id })
+  const emp = c.parent_id && CUSTOMERS.find(x => x.id === c.parent_id)
+  cbSet('pos', c.customer_type === 'company' ? { company: c.name, companyId: c.id }
+    : { name: c.name, phone: c.phone || '', custId: c.id, ...(emp ? { company: emp.name, companyId: emp.id } : {}) })
 }
 
 async function viewCustomerById(id) {
@@ -7322,7 +7381,8 @@ const cbEl = (p, kind) => document.getElementById(p + '-c' + kind)       // pos-
 const cbVal = (p, kind) => { const el = cbEl(p, kind); return el ? el.value.trim() : '' }
 function cbRow(c, q, onclick) {
   const cfg = CUST_TYPE_CFG[c.customer_type] || CUST_TYPE_CFG.individual
-  const meta = [c.phone, c.customer_type === 'company' ? c.trn && 'TRN ' + c.trn : c.emirate].filter(Boolean).join(' · ') || (c.customer_type === 'company' ? 'Company' : 'No mobile saved')
+  const emp = c.parent_id && custEmployer(c)
+  const meta = [c.phone, c.customer_type === 'company' ? c.trn && 'TRN ' + c.trn : emp ? '🏢 ' + emp : c.emirate].filter(Boolean).join(' · ') || (c.customer_type === 'company' ? 'Company' : 'No mobile saved')
   return `<div class="cust-dd-item" data-cid="${c.id}" onclick="${onclick}">
     <div class="cust-dd-row">
       <span class="cust-dd-ava">${c.has_photo ? custPhotoImg(c) : cfg.icon}</span>
@@ -7332,6 +7392,19 @@ function cbRow(c, q, onclick) {
   </div>`
 }
 function cbMatches(p, kind) {
+  const raw = cbVal(p, kind), q = raw.toLowerCase(), qd = custDigits(raw), all = CUSTOMERS || []
+  // a company is chosen: its staff first (all of them while the box is short), then other matches
+  const coId = CB[p] && CB[p].companyId
+  if (coId && kind !== 'company') {
+    const staff = all.filter(c => c.parent_id === coId && (!q || (kind === 'phone' ? custDigits(c.phone).includes(qd) : String(c.name || '').toLowerCase().includes(q.trim()) || custDigits(c.phone).includes(qd || '#'))))
+      .sort((a, b) => String(a.name).localeCompare(b.name))
+    const more = q.replace(/\s+/g, '').length >= 4 ? (cbMatchesAll(p, kind) || []).filter(c => c.parent_id !== coId) : []
+    const rows = [...staff, ...more].slice(0, 40)
+    return rows.length ? rows : null
+  }
+  return cbMatchesAll(p, kind)
+}
+function cbMatchesAll(p, kind) {
   const raw = cbVal(p, kind), q = raw.toLowerCase(), qd = custDigits(raw), all = CUSTOMERS || []
   if (kind === 'company') {
     return all.filter(c => c.customer_type === 'company' && (!q || String(c.name || '').toLowerCase().includes(q)))
@@ -7349,12 +7422,13 @@ function cbSuggest(p, kind) {
   const rows = cbMatches(p, kind)
   if (!rows || !rows.length) { dd.classList.remove('open'); return }
   const q = cbVal(p, kind).toLowerCase()
-  dd.innerHTML = (kind === 'company' ? '<div class="cust-dd-sec">Companies</div>' : '<div class="cust-dd-sec">Saved customers</div>') +
+  const coId = CB[p] && CB[p].companyId, coNm = coId ? cbVal(p, 'company') : ''
+  dd.innerHTML = (kind === 'company' ? '<div class="cust-dd-sec">Companies</div>' : coId && rows.some(c => c.parent_id === coId) ? `<div class="cust-dd-sec">Staff of ${dEsc(coNm)} — or type a new name to add one</div>` : '<div class="cust-dd-sec">Saved customers</div>') +
     rows.map(c => cbRow(c, kind === 'phone' ? '' : q, `cbPick('${p}','${kind}',${c.id})`)).join('')
   positionCustDropdown()
   dd.classList.add('open')
 }
-function cbFocus(p, kind) { _cbActive = { p, kind }; if (kind === 'company' || cbVal(p, kind)) cbSuggest(p, kind) }
+function cbFocus(p, kind) { _cbActive = { p, kind }; if (kind === 'company' || cbVal(p, kind) || (kind === 'name' && CB[p] && CB[p].companyId)) cbSuggest(p, kind) }
 function cbInput(p, kind) {
   if (kind === 'company') CB[p].companyId = null
   else CB[p].custId = null              // typed again: no longer the picked customer until one is picked
@@ -7363,9 +7437,17 @@ function cbInput(p, kind) {
 function cbPick(p, kind, id) {
   const c = (CUSTOMERS || []).find(x => x.id === id); if (!c) return
   if (kind === 'company') { cbEl(p, 'company').value = c.name; CB[p].companyId = c.id }
-  else { cbEl(p, 'name').value = c.name; cbEl(p, 'phone').value = c.phone || ''; CB[p].custId = c.id; custRemember(c.id) }
+  else {
+    cbEl(p, 'name').value = c.name; cbEl(p, 'phone').value = c.phone || ''; CB[p].custId = c.id; custRemember(c.id)
+    const emp = c.parent_id && (CUSTOMERS || []).find(x => x.id === c.parent_id)   // staff of a company: the company comes with them
+    if (emp && !cbVal(p, 'company')) { cbEl(p, 'company').value = emp.name; CB[p].companyId = emp.id }
+  }
   document.getElementById('cust-dd').classList.remove('open')
   cbStatus(p)
+  // company chosen and no person yet: open its staff list
+  if (kind === 'company' && !cbVal(p, 'name') && (CUSTOMERS || []).some(x => x.parent_id === c.id)) {
+    const el = cbEl(p, 'name'); if (el) setTimeout(() => { el.focus(); cbSuggest(p, 'name') }, 30)
+  }
 }
 function cbKey(e, p, kind) {
   const dd = document.getElementById('cust-dd')
@@ -7386,11 +7468,22 @@ function cbStatus(p) {
   const when = p === 'pos' ? 'with this sale' : 'with this quotation'
   const chips = []
   if (!name && !phone) chips.push(p === 'pos' ? '<span class="cb-chip walk">Walk-in Customer</span>' : '')
-  else if (st.custId) chips.push('<span class="cb-chip old">✓ Saved customer</span>')
-  else chips.push(`<span class="cb-chip new">＋ New customer — saved ${when}</span>`)
+  else if (st.custId) {
+    const pc = (CUSTOMERS || []).find(c => c.id === st.custId)
+    chips.push(pc && st.companyId && pc.parent_id === st.companyId ? '<span class="cb-chip old">✓ Staff of this company</span>' : '<span class="cb-chip old">✓ Saved customer</span>')
+  }
+  else chips.push(company ? `<span class="cb-chip new">＋ New staff of ${dEsc(company)} — saved ${when}</span>` : `<span class="cb-chip new">＋ New customer — saved ${when}</span>`)
   if (company) chips.push(st.companyId ? '<span class="cb-chip old">✓ Saved company</span>' : `<span class="cb-chip new">＋ New company — saved ${when}</span>`)
   if (name || phone || company) chips.push(`<button type="button" class="cb-clear" onclick="cbReset('${p}')">Clear</button>`)
   el.innerHTML = chips.join('')
+  if (p === 'pos') payCreditLabel(!!company)
+}
+// Billing: the credit button reads "Company Account" while a company is chosen (adds the bill to the company's balance)
+function payCreditLabel(isCo) {
+  const label = isCo ? 'Company Account' : 'Customer Credit'
+  const b = document.querySelector('#pay-chips .pay-chip[data-v="Customer Credit"]')
+  if (b) { const t = [...b.childNodes].reverse().find(n => n.nodeType === 3 && n.textContent.trim()); if (t) t.textContent = label; b.title = isCo ? 'Add this bill to the company\'s balance due' : '' }
+  const o = [...(document.getElementById('pay-method') || { options: [] }).options].find(x => x.value === 'Customer Credit'); if (o) o.textContent = label
 }
 function cbReset(p) {
   ;['name', 'phone', 'company'].forEach(k => { const el = cbEl(p, k); if (el) el.value = '' })
@@ -7435,6 +7528,10 @@ async function cbResolve(p) {
       all.find(c => c.customer_type === 'company' && String(c.name).toLowerCase() === company.toLowerCase()) ||
       await save({ name: company, customer_type: 'company' })
     CB[p].companyId = co.id
+  }
+  // a person billed with a company goes under that company (companyname / employeename), unless already under another
+  if (person && co && person.customer_type !== 'company' && !person.parent_id) {
+    try { await apiFetch(`/${CID}/customers/${person.id}`, { method: 'PATCH', body: JSON.stringify({ parent_id: co.id }) }); person.parent_id = co.id } catch (_) {}
   }
   cbStatus(p)
   return {
@@ -7489,7 +7586,15 @@ function renderSalesTable(invoices) {
 let _salesDeleted = false   // true while the Sales page shows the Deleted list
 async function refreshSales() {
   try {
-    const list = await apiFetch(`/${CID}/invoices?limit=1000${_salesDeleted ? '&status=deleted' : ''}`)
+    const cs = document.getElementById('sales-company')
+    if (cs) {   // company filter: the saved companies
+      if (!CUSTOMERS.length) { try { CUSTOMERS = await apiFetch(`/${CID}/customers`) } catch (_) {} }
+      const cur = cs.value, cos = CUSTOMERS.filter(c => c.customer_type === 'company').sort((a, b) => String(a.name).localeCompare(b.name))
+      cs.innerHTML = '<option value="">All companies</option>' + cos.map(c => `<option value="${c.id}">${dEsc(c.name)}</option>`).join('')
+      cs.value = cos.some(c => String(c.id) === cur) ? cur : ''
+    }
+    const coF = cs && cs.value ? `&bill_company=${cs.value}` : ''
+    const list = await apiFetch(`/${CID}/invoices?limit=1000${_salesDeleted ? '&status=deleted' : ''}${coF}`)
     renderSalesTable(list)
     const tb = document.getElementById('sales-tbody')
     if (tb && !list.length) tb.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--fg3);">${_salesDeleted ? 'No deleted invoices' : 'No invoices yet'}</td></tr>`
@@ -7835,6 +7940,22 @@ async function loadDashboardStats() {
     if (countEl) countEl.innerHTML = `<svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>${s.todayCount||0} invoices today`
   } catch(e) {}
   loadDashboardData()
+  loadDashExpiry()
+}
+// Dashboard: documents expired in the last month or expiring within a month, company / employee first
+async function loadDashExpiry() {
+  const tb = document.getElementById('dash-expiry'); if (!tb || !can('renewals')) return
+  try {
+    const rows = (await apiFetch(`/${CID}/renewals?days=30`)).filter(r => r.days_left >= -30)
+    rows.sort((a, b) => a.days_left - b.days_left)
+    tb.innerHTML = rows.length ? rows.slice(0, 25).map(r => {
+      const d = r.days_left, cls = d < 0 ? 'b-red' : d <= 7 ? 'b-red' : 'b-amber'
+      const lbl = d < 0 ? `Expired ${-d}d ago` : d === 0 ? 'Expires today' : `${d} day${d === 1 ? '' : 's'} left`
+      const who = r.employer_name ? `<b>${dEsc(r.employer_name)}</b> / ${dEsc(r.customer_name || '')}` : `<b>${dEsc(r.customer_name || '—')}</b>`
+      return `<tr><td>${who}</td><td>${dEsc(r.name)}</td><td>${new Date(r.expires_at + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</td><td><span class="badge ${cls}">${lbl}</span></td></tr>`
+    }).join('') + (rows.length > 25 ? `<tr><td colspan="4" style="text-align:center;font-size:12px;color:var(--fg3);">…and ${rows.length - 25} more in Renewals</td></tr>` : '')
+      : '<tr><td colspan="4" style="text-align:center;color:var(--fg3);padding:18px;">Nothing expires within a month</td></tr>'
+  } catch (_) { tb.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--fg3);padding:18px;">—</td></tr>' }
 }
 
 const dEsc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -8444,10 +8565,11 @@ pingDb(); setInterval(pingDb, 60000);
 
 try { renderCart(); } catch (e) { console.error(e); }
 </script>
-<script src="ops.js?v=2"></script>
+<script src="ops.js?v=3"></script>
 <script src="branches.js?v=5"></script>
 <script src="idscan.js?v=1"></script>
 <script src="idscan-ui.js?v=1"></script>
 <script src="chat-data.js?v=2"></script>
 <script src="chat-nlp.js?v=2"></script>
 <script src="chatbot.js?v=3"></script>
+<script src="companies.js?v=1"></script>

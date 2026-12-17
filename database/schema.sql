@@ -201,6 +201,9 @@ CREATE TABLE IF NOT EXISTS customers (
   id_expiry     DATE          NULL,                     -- expiry of the ID above; kept in step with the matching document so renewals work
   emirate       VARCHAR(50)   DEFAULT 'Dubai',
   customer_type ENUM('individual','company','freelancer') DEFAULT 'individual',
+  parent_id     INT           NULL,                     -- employer: the company (a customer of type company) this person works for
+  opening_balance DECIMAL(12,2) NOT NULL DEFAULT 0,     -- companies: amount owed from before this system
+  opening_date  DATE          NULL,
   trn           VARCHAR(15),
   notes         TEXT,
   photo         MEDIUMTEXT    NULL,                     -- profile picture as a small data URL; served by /customers/:id/photo
@@ -272,6 +275,26 @@ CREATE TABLE IF NOT EXISTS invoice_lines (
   vat_amount   DECIMAL(12,2)  NOT NULL DEFAULT 0,
   FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
   FOREIGN KEY (service_id) REFERENCES services(id)
+);
+
+-- Payments received from a company on its account (not tied to an invoice)
+CREATE TABLE IF NOT EXISTS customer_payments (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  company_id      INT            NOT NULL,
+  branch_id       INT            NULL,
+  customer_id     INT            NOT NULL,              -- the company (customer of type company) that paid
+  receipt_no      VARCHAR(30)    NOT NULL,
+  pay_date        DATE           NOT NULL,
+  amount          DECIMAL(12,2)  NOT NULL,
+  method          ENUM('cash','bank_transfer','cheque','card') DEFAULT 'cash',
+  reference       VARCHAR(100)   NULL,
+  notes           VARCHAR(500)   NULL,
+  created_by      INT            NULL,
+  created_by_name VARCHAR(100)   NULL,
+  created_at      TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_cp_cust (company_id, customer_id),
+  FOREIGN KEY (company_id)  REFERENCES companies(id),
+  FOREIGN KEY (customer_id) REFERENCES customers(id)
 );
 
 CREATE TABLE IF NOT EXISTS applications (

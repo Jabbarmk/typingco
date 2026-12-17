@@ -12,7 +12,8 @@ import { registerRoles, resolveRole, lastAdminGuard } from './roles.js'
 import { authMiddleware, issueToken, setSessionCookie, clearSessionCookie, profileOf, loadSessionUser, hasPerm } from './auth.js'
 import { ensureBranches, registerBranches, assignUsersWithoutBranch, branchSessionInfo, setUserBranches,
   bsql, cbsql, writeBranchId, sendBranchError, nextDocNumber, sellerIdentity, getNumberFormat } from './branches.js'
-import { registerAccounting, ensureAccountingSchema, syncInvoiceJournal, syncExpenseJournal, removeExpenseJournal } from './accounting.js'
+import { registerAccounting, ensureAccountingSchema, syncInvoiceJournal, syncExpenseJournal, removeExpenseJournal, syncOpeningJournal } from './accounting.js'
+import { registerCompanies } from './companies.js'
 
 dotenv.config()
 
@@ -30,6 +31,7 @@ registerOps(app)
 registerQuotes(app)
 registerRoles(app)
 registerBranches(app)
+registerCompanies(app)
 
 // ─── AUTH ──────────────────────────────────────────────────
 app.post('/api/auth/login', async (req, res) => {
@@ -483,8 +485,19 @@ app.post('/api/audit', async (req, res) => {
 // ─── CUSTOMERS ─────────────────────────────────────────────
 // every customer column except the (large) photo itself; the photo is fetched from /customers/:id/photo
 const CUSTOMER_COLS = `id, company_id, branch_id, name, phone, email, nationality, id_type, id_number, DATE_FORMAT(id_expiry,'%Y-%m-%d') AS id_expiry, emirate, customer_type, trn, notes,
+  parent_id, opening_balance, DATE_FORMAT(opening_date,'%Y-%m-%d') AS opening_date,
   created_at, photo_version, (photo IS NOT NULL) AS has_photo`
-const asCustomer = r => r && { ...r, has_photo: !!r.has_photo }
+const asCustomer = r => r && { ...r, has_photo: !!r.has_photo, opening_balance: r.opening_balance == null ? 0 : parseFloat(r.opening_balance) }
+const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0 }
+// employer of a customer: null (none), the company's id, or false when it is not a saved company of this business
+async function validParent(cid, v, selfId, type) {
+  if (v === null || v === '' || v === undefined || v === 0 || v === '0') return null
+  if (type === 'company') return false
+  const id = parseInt(v)
+  if (!id || String(id) === String(selfId)) return false
+  const [[c]] = await pool.query("SELECT id FROM customers WHERE id=? AND company_id=? AND customer_type='company'", [id, cid])
+  return c ? c.id : false
+}
 
 app.get('/api/:cid/customers', async (req, res) => {
   const [rows] = await pool.query(
@@ -522,12 +535,19 @@ app.get('/api/:cid/customers/:id/photo', async (req, res) => {
 app.post('/api/:cid/customers', async (req, res) => {
   const { name, phone, email, nationality, id_type, id_number, id_expiry, emirate, customer_type, trn, notes, user_id } = req.body
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'Customer name is required' })
+  const parentId = await validParent(req.params.cid, req.body.parent_id, null, customer_type)
+  if (parentId === false) return res.status(400).json({ error: 'The employer must be a saved company' })
   // per-branch customers belong to the branch that added them; otherwise every branch shares them
   const branchId = req.auth.branchConfig?.customers === 'branch' ? await writeBranchId(req, req.params.cid) : null
   const [r] = await pool.query(
     'INSERT INTO customers (company_id,branch_id,name,phone,email,nationality,id_type,id_number,id_expiry,emirate,customer_type,trn,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
     [req.params.cid, branchId, name, phone||null, email||null, nationality||null, id_type||'emirates_id', cleanNumber(id_number), cleanDate(id_expiry), emirate||'Dubai', customer_type||'individual', trn||null, notes||null])
   await syncIdDocument(req.params.cid, r.insertId, user_id)       // an ID expiry also becomes a tracked document (renewals, reminders)
+  if (parentId) await pool.query('UPDATE customers SET parent_id=? WHERE id=?', [parentId, r.insertId])
+  if (customer_type === 'company' && num(req.body.opening_balance)) {
+    await pool.query('UPDATE customers SET opening_balance=?, opening_date=? WHERE id=?', [Math.round(num(req.body.opening_balance) * 100) / 100, cleanDate(req.body.opening_date), r.insertId])
+    await syncOpeningJournal(req.params.cid, r.insertId)
+  }
   const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=?`, [r.insertId])
   res.status(201).json(asCustomer(row))
 })
@@ -674,9 +694,16 @@ app.post('/api/:cid/services/migrate-to-all', async (req, res) => {
 
 // ─── CUSTOMERS PATCH/DELETE ────────────────────────────────
 app.patch('/api/:cid/customers/:id', async (req, res) => {
-  const allowed = ['name','phone','email','nationality','id_type','id_number','id_expiry','emirate','customer_type','trn','notes']
+  const allowed = ['name','phone','email','nationality','id_type','id_number','id_expiry','emirate','customer_type','trn','notes','parent_id','opening_balance','opening_date']
   const updates = {}
   allowed.forEach(k => { if (req.body[k] !== undefined) updates[k] = req.body[k] })
+  if (updates.parent_id !== undefined) {
+    const pid = await validParent(req.params.cid, updates.parent_id, req.params.id, updates.customer_type)
+    if (pid === false) return res.status(400).json({ error: 'The employer must be a saved company (and not the customer itself)' })
+    updates.parent_id = pid
+  }
+  if (updates.opening_balance !== undefined) updates.opening_balance = Math.round(num(updates.opening_balance) * 100) / 100
+  if (updates.opening_date !== undefined) updates.opening_date = cleanDate(updates.opening_date)
   if (updates.id_expiry !== undefined) updates.id_expiry = cleanDate(updates.id_expiry)
   if (updates.id_number !== undefined) updates.id_number = cleanNumber(updates.id_number)
   if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' })
@@ -684,13 +711,18 @@ app.patch('/api/:cid/customers/:id', async (req, res) => {
   const [u] = await pool.query(`UPDATE customers SET ${fields} WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [...Object.values(updates), req.params.id, req.params.cid])
   if (!u.affectedRows) { const [[seen]] = await pool.query(`SELECT id FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid]); if (!seen) return res.status(404).json({ error: 'Customer not found' }) }
   if (['id_type', 'id_number', 'id_expiry'].some(k => updates[k] !== undefined)) await syncIdDocument(req.params.cid, req.params.id, req.body.user_id)
+  if (updates.opening_balance !== undefined || updates.opening_date !== undefined) await syncOpeningJournal(req.params.cid, req.params.id)
   const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=?`, [req.params.id])
   res.json(asCustomer(row))
 })
 
 app.delete('/api/:cid/customers/:id', async (req, res) => {
   try {
-    await pool.query(`DELETE FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+    const [d] = await pool.query(`DELETE FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+    if (d.affectedRows) {   // a deleted company's staff stay as individual customers
+      await pool.query('UPDATE customers SET parent_id=NULL WHERE company_id=? AND parent_id=?', [req.params.cid, req.params.id])
+      await pool.query("DELETE FROM journal_entries WHERE company_id=? AND source_type='opening' AND source_id=?", [req.params.cid, req.params.id])
+    }
     res.json({ ok: true })
   } catch (e) {
     if (e.code === 'ER_ROW_IS_REFERENCED_2' || e.errno === 1451)
@@ -713,8 +745,9 @@ async function writeAudit(conn, req, action, target, meta, userId) {
 app.get('/api/:cid/documents', async (req, res) => {
   const [rows] = await pool.query(
     `SELECT d.id, d.name, d.file_path AS file_name, d.file_size, d.mime_type, d.customer_id, d.doc_number,
-            DATE_FORMAT(d.expires_at,'%Y-%m-%d') AS expires_at, d.created_at, c.name AS customer_name
-     FROM documents d LEFT JOIN customers c ON d.customer_id=c.id
+            DATE_FORMAT(d.expires_at,'%Y-%m-%d') AS expires_at, d.created_at, c.name AS customer_name,
+            c.customer_type, c.parent_id, pc.name AS employer_name
+     FROM documents d LEFT JOIN customers c ON d.customer_id=c.id LEFT JOIN customers pc ON pc.id=c.parent_id
      WHERE d.company_id=?${cbsql(req, 'c.branch_id')} ORDER BY d.created_at DESC, d.id DESC`, [req.params.cid])
   res.json(rows)
 })
@@ -785,6 +818,11 @@ app.get('/api/:cid/invoices', async (req, res) => {
   if (status) { sql += ' AND i.status=?'; params.push(status) }
   else sql += " AND i.status<>'deleted'"                // deleted invoices only show in the Deleted list
   if (customer_id) { sql += ' AND i.customer_id=?'; params.push(customer_id) }
+  if (parseInt(req.query.bill_company)) {   // a company's bills: billed to it, or to the company / one of its staff
+    const co = parseInt(req.query.bill_company)
+    sql += ' AND (i.bill_company_id=? OR i.customer_id=? OR i.customer_id IN (SELECT s.id FROM customers s WHERE s.parent_id=? AND s.company_id=i.company_id))'
+    params.push(co, co, co)
+  }
   if (from)   { sql += ' AND i.issue_date>=?'; params.push(from) }
   if (to)     { sql += ' AND i.issue_date<=?'; params.push(to) }
   sql += status === 'deleted' ? ' ORDER BY i.deleted_at DESC, i.id DESC LIMIT ?' : ' ORDER BY i.issue_date DESC, i.id DESC LIMIT ?'

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS companies (
   status          ENUM('trial','active','suspended','cancelled') DEFAULT 'trial',
   trial_ends_at   DATE,
   max_branches    INT           NULL,               -- override for this client; NULL = the plan's limit
+  terms_templates TEXT          NULL,               -- JSON: quotation terms & conditions templates [{ id, name, body }]
   number_config   TEXT          NULL,               -- JSON: invoice number format { invoice: { prefix, digits } }
   branch_config   TEXT          NULL,               -- JSON: customers / pricing / numbering shared or per branch (see server/branches.js)
   created_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,

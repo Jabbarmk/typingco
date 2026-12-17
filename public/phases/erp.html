@@ -2925,8 +2925,9 @@ function doLogout() {
             <button class="btn btn-ghost btn-xs" onclick="nav('settings',document.querySelector('.nav-item[onclick*=settings]'));setTimeout(()=>switchTab('s-templates',document.querySelector('.tab-btn[onclick*=s-templates]')),200)" style="font-size:11px;color:var(--accent);">Manage →</button>
           </div>
           <input type="hidden" id="qtf-terms-id">
-          <div id="qtf-terms-cards" style="display:flex;flex-direction:column;gap:6px;"></div>
-          <div id="qtf-terms-preview" style="display:none;margin-top:8px;padding:10px 12px;background:var(--surface2);border-radius:8px;font-size:11px;color:var(--fg2);line-height:1.6;white-space:pre-wrap;max-height:100px;overflow-y:auto;border:1px solid var(--border);"></div>
+          <select id="qtf-terms-select" onchange="selectQtTpl(this.value)" style="width:100%;margin-bottom:8px;"></select>
+          <textarea id="qtf-terms-text" rows="7" placeholder="Pick a template above, or type the terms for this quotation. You can edit the text freely." style="width:100%;resize:vertical;font-size:12.5px;line-height:1.55;"></textarea>
+          <div style="display:flex;justify-content:flex-end;margin-top:6px;"><button type="button" class="btn btn-ghost btn-xs" onclick="saveQtTermsAsTemplate()">💾 Save this text as a template</button></div>
         </div>
         <!-- Totals -->
         <div class="card card-body">
@@ -2984,7 +2985,9 @@ function doLogout() {
         <button id="qtv-btn-accept"   class="btn" style="padding:8px 18px;font-size:13px;font-weight:700;background:var(--green-light);color:var(--green);border:1.5px solid var(--green);" onclick="setQtStatus('accepted')">✓ Accept</button>
         <button id="qtv-btn-reject"   class="btn" style="padding:8px 18px;font-size:13px;font-weight:700;background:var(--red-light);color:var(--red);border:1.5px solid var(--red);" onclick="setQtStatus('rejected')">✕ Reject</button>
         <button class="btn btn-primary" style="padding:8px 18px;font-size:13px;background:#25D366;box-shadow:0 2px 8px rgba(37,211,102,.35);" onclick="openSendQt()">📤 Send…</button>
-        <button class="btn btn-secondary" style="padding:8px 18px;font-size:13px;" onclick="printQuotation()">🖨 Print / PDF</button>
+        <button class="btn btn-secondary" style="padding:8px 18px;font-size:13px;" onclick="printQuotation()">👁 Preview / Print</button>
+        <button class="btn btn-secondary" id="qtv-edit-btn" style="padding:8px 18px;font-size:13px;" onclick="openEditQuotation(_qtViewId)">✏️ Edit</button>
+        <button class="btn" style="padding:8px 14px;font-size:13px;background:var(--red-light,#fdecec);color:var(--red,#c62828);border:1.5px solid var(--red,#c62828);" onclick="deleteQuotation(_qtViewId, document.getElementById('qtv-title').textContent)">🗑 Delete</button>
         <button class="btn btn-primary" id="qtv-invoice-btn" style="padding:8px 20px;font-size:13px;" onclick="convertQtToInvoice()">⚡ Create Invoice</button>
         <button class="btn" id="qtv-view-invoice-btn" style="display:none;padding:8px 20px;font-size:13px;font-weight:700;background:var(--accent);color:#fff;" onclick="viewQtInvoice()">📄 View Invoice</button>
       </div>
@@ -3008,7 +3011,7 @@ function doLogout() {
     </div>
     <div class="modal-body" style="padding:0;background:#e5e7eb;">
       <div style="padding:20px;overflow-y:auto;max-height:80vh;">
-        <div id="qt-print-area" style="background:#fff;max-width:740px;margin:0 auto;padding:48px;font-family:'Inter','Poppins',sans-serif;font-size:13px;color:#111;box-shadow:0 4px 24px rgba(0,0,0,.12);border-radius:4px;"></div>
+        <div id="qt-print-area" style="background:#fff;width:794px;margin:0 auto;box-shadow:0 4px 24px rgba(0,0,0,.12);"></div>
       </div>
     </div>
   </div>
@@ -4298,7 +4301,12 @@ function renderQuotationsTable(list) {
       <td style="text-align:right;font-weight:700;">${total}</td>
       <td style="font-size:12px;color:var(--fg2);">${valid}</td>
       <td>${qtStatusBadge(q.status)}</td>
-      <td><button class="btn btn-secondary btn-xs" onclick="viewQuotation(${q.id})">View</button></td>
+      <td style="white-space:nowrap;">
+        <button class="btn btn-secondary btn-xs" onclick="viewQuotation(${q.id})">View</button>
+        <button class="btn btn-secondary btn-xs" onclick="previewQuotation(${q.id})" title="Preview / print">👁 Preview</button>
+        ${q.status !== 'invoiced' ? `<button class="btn btn-secondary btn-xs" onclick="openEditQuotation(${q.id})">✏️ Edit</button>` : ''}
+        <button class="btn btn-xs" style="background:var(--red-light,#fdecec);color:var(--red,#c62828);border:1px solid var(--red,#c62828);" onclick="deleteQuotation(${q.id},'${dEsc(q.quote_number)}')">🗑</button>
+      </td>
     </tr>`
   }).join('')
 }
@@ -4401,6 +4409,7 @@ async function deleteLead(id) {
 
 // ── New Quotation form ────────────────────────────────────
 function openNewQuotation() {
+  _qtEditStatus = null
   document.getElementById('qtf-id').value = ''
   document.getElementById('qt-form-title').textContent = 'New Quotation'
   document.getElementById('qtf-lead-id').value      = ''
@@ -4411,9 +4420,8 @@ function openNewQuotation() {
   document.getElementById('qtf-notes').value   = ''
   document.getElementById('qtf-discount').value = '0'
   populateQtTermsDropdown()
-  document.getElementById('qtf-terms-id').value = ''
-  document.getElementById('qtf-terms-preview').style.display = 'none'
-  document.getElementById('qtf-terms-preview').textContent = ''
+  document.getElementById('qtf-terms-text').value = ''
+  loadTplStore().then(() => { const t = document.getElementById('qtf-terms-text').value; populateQtTermsDropdown(); document.getElementById('qtf-terms-text').value = t })
   _qtLines = []
   renderQtLines()
   recalcQt()
@@ -4605,7 +4613,7 @@ async function saveQuotation(status, thenSend) {
     discount_amt: parseFloat(document.getElementById('qtf-discount').value)||0,
     terms_text:   getSelectedTermsText(),
     lines:        _qtLines,
-    status,
+    status:       id && _qtEditStatus ? _qtEditStatus : status,   // editing keeps the quotation's status
     created_by:   _SESSION.uid||null,
   }
   try {
@@ -4637,6 +4645,7 @@ async function viewQuotation(id) {
     _qtViewId = id
     document.getElementById('qtv-title').textContent = q.quote_number
     document.getElementById('qtv-status-badge').innerHTML = qtStatusBadge(q.status)
+    const eb = document.getElementById('qtv-edit-btn'); if (eb) eb.style.display = q.status === 'invoiced' ? 'none' : ''
 
     // Update status buttons to reflect current status
     const statusMap = {
@@ -4755,82 +4764,162 @@ async function setQtStatus(status) {
 }
 
 // ── Print / PDF ───────────────────────────────────────────
-function printQuotation() {
-  const q = document.getElementById('page-qt-view')._qtData
+function printQuotation(qArg) {
+  const q = qArg || document.getElementById('page-qt-view')._qtData
   if (!q) return
-  const lines = (q.lines||[]).map(l => `
-    <tr>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">${l.description}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:center;">${parseFloat(l.quantity).toFixed(l.quantity%1?3:0)}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;">AED ${parseFloat(l.unit_price).toFixed(2)}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:center;">${l.vat_category}</td>
-      <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:700;">AED ${parseFloat(l.line_amount).toFixed(2)}</td>
-    </tr>`).join('')
-  const disc = parseFloat(q.discount_amt||0)
-  const issue = q.issue_date  ? new Date(q.issue_date).toLocaleDateString('en-AE',{day:'2-digit',month:'long',year:'numeric'}) : '—'
-  const valid = q.valid_until ? new Date(q.valid_until).toLocaleDateString('en-AE',{day:'2-digit',month:'long',year:'numeric'}) : '—'
-
-  const qcfg = { ...INV_DEFAULTS, ...((typeof INV_SET !== 'undefined' && INV_SET.config) || {}) }
-  const qk = Math.min(2, Math.max(0.4, (parseFloat(qcfg.qt_logo_size) || 100) / 100))
-  const qLogo = typeof INV_SET !== 'undefined' && INV_SET.logo ? `<img src="${INV_SET.logo}" alt="logo" style="max-height:${Math.round(56 * qk)}px;max-width:${Math.round(180 * qk)}px;object-fit:contain;display:block;margin-bottom:8px;">` : ''
-  document.getElementById('qt-print-area').innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:32px;">
-      <div>
-        ${qLogo}
-        <div style="font-size:26px;font-weight:800;color:#1d4ed8;letter-spacing:-.02em;">${(window.branchIdentity && branchIdentity(q.branch_id).name) || _SESSION.coname || 'TypinGo'}</div>
-        <div style="font-size:12px;color:#6b7280;margin-top:2px;">${(window.branchIdentity && branchIdentity(q.branch_id).branch_name) ? branchIdentity(q.branch_id).address : 'Typing &amp; Document Services'}</div>
-      </div>
-      <div style="text-align:right;">
-        <div style="font-size:22px;font-weight:800;color:#111;letter-spacing:-.01em;">QUOTATION</div>
-        <div style="font-family:'DM Mono',monospace;font-size:14px;color:#1d4ed8;font-weight:700;">${q.quote_number}</div>
-        <div style="font-size:11px;color:#6b7280;margin-top:4px;">Issue Date: ${issue}</div>
-        <div style="font-size:11px;color:#6b7280;">Valid Until: <strong>${valid}</strong></div>
-      </div>
-    </div>
-    <div style="border-top:3px solid #1d4ed8;margin-bottom:24px;"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:28px;">
-      <div style="background:#f8fafc;border-radius:8px;padding:14px 16px;">
-        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#9ca3af;margin-bottom:6px;">Bill To</div>
-        <div style="font-weight:700;font-size:15px;color:#111;">${q.lead_name||'—'}</div>
-        ${q.lead_company?`<div style="font-size:12px;color:#6b7280;">${q.lead_company}</div>`:''}
-        ${q.lead_phone?`<div style="font-size:12px;color:#6b7280;">${q.lead_phone}</div>`:''}
-        ${q.lead_email?`<div style="font-size:12px;color:#6b7280;">${q.lead_email}</div>`:''}
-      </div>
-      <div style="background:#eff6ff;border-radius:8px;padding:14px 16px;">
-        <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#9ca3af;margin-bottom:6px;">Status</div>
-        <div style="font-weight:700;font-size:14px;color:#1d4ed8;text-transform:capitalize;">${q.status}</div>
-        ${q.notes?`<div style="font-size:12px;color:#6b7280;margin-top:8px;">${q.notes}</div>`:''}
-      </div>
-    </div>
-    <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:24px;">
-      <thead>
-        <tr style="background:#1d4ed8;color:#fff;">
-          <th style="padding:10px 10px;text-align:left;font-weight:600;">Description</th>
-          <th style="padding:10px 10px;text-align:center;font-weight:600;">Qty</th>
-          <th style="padding:10px 10px;text-align:right;font-weight:600;">Unit Price</th>
-          <th style="padding:10px 10px;text-align:center;font-weight:600;">VAT</th>
-          <th style="padding:10px 10px;text-align:right;font-weight:600;">Amount</th>
-        </tr>
-      </thead>
-      <tbody>${lines}</tbody>
-    </table>
-    <div style="display:flex;justify-content:flex-end;margin-bottom:32px;">
-      <div style="min-width:260px;">
-        <div style="display:flex;justify-content:space-between;padding:5px 0;font-size:13px;border-bottom:1px solid #e5e7eb;"><span style="color:#6b7280;">Subtotal</span><span>AED ${parseFloat(q.subtotal||0).toFixed(2)}</span></div>
-        ${disc>0?`<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:13px;border-bottom:1px solid #e5e7eb;"><span style="color:#6b7280;">Discount</span><span style="color:#ef4444;">-AED ${disc.toFixed(2)}</span></div>`:''}
-        <div style="display:flex;justify-content:space-between;padding:5px 0;font-size:13px;border-bottom:1px solid #e5e7eb;"><span style="color:#6b7280;">VAT (5%)</span><span>AED ${parseFloat(q.vat_amount||0).toFixed(2)}</span></div>
-        <div style="display:flex;justify-content:space-between;padding:8px 0;font-size:18px;font-weight:800;"><span>Total</span><span style="color:#1d4ed8;">AED ${parseFloat(q.total||0).toLocaleString('en',{minimumFractionDigits:2,maximumFractionDigits:2})}</span></div>
-      </div>
-    </div>
-    ${q.terms_text?`<div style="margin-bottom:24px;padding:14px 16px;border:1px solid #e5e7eb;border-radius:8px;"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#9ca3af;margin-bottom:8px;">Terms &amp; Conditions</div><div style="font-size:12px;color:#374151;line-height:1.7;white-space:pre-wrap;">${q.terms_text}</div></div>`:''}
-    <div style="border-top:1px solid #e5e7eb;padding-top:16px;text-align:center;font-size:11px;color:#9ca3af;">
-      This quotation is valid until ${valid}. Prices are subject to change after the validity date. UAE VAT Reg. No. as per company profile.
-    </div>`
-
+  const area = document.getElementById('qt-print-area')
+  area.innerHTML = buildQuotationDoc(q)
   openModal('qt-print-modal')
-  const area = document.getElementById('qt-print-area'), small = window.innerWidth < 800
-  area.style.width = small ? '740px' : ''; area.style.maxWidth = small ? 'none' : '740px'
-  area.style.zoom = small ? String(Math.min(1, (area.parentElement.clientWidth - 2 * parseFloat(getComputedStyle(area.parentElement).paddingLeft) - 4) / 740)) : ''
+  // show the A4 page scaled to fit the dialog; printing uses the real size
+  area.style.zoom = ''
+  const box = area.parentElement, room = box.clientWidth - 40
+  if (room > 0 && room < 794) area.style.zoom = String(room / 794)
+}
+
+// ── Edit / delete / preview a quotation ──
+let _qtEditStatus = null
+const ymdOf = v => { if (!v) return ''; if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return String(v); const d = new Date(v); return isNaN(d) ? '' : localISO(d) }
+async function openEditQuotation(id) {
+  let q
+  try { q = await apiFetch(`/${CID}/quotations/${id}`) } catch (e) { showToast(apiErr(e), 'error'); return }
+  if (q.status === 'invoiced') { showToast('This quotation is already invoiced and cannot be edited', 'error'); return }
+  if (document.getElementById('page-qt-view').style.display === 'block') document.getElementById('page-qt-view').style.display = 'none'
+  openNewQuotation()
+  _qtEditStatus = q.status
+  document.getElementById('qtf-id').value = q.id
+  document.getElementById('qt-form-title').textContent = 'Edit ' + q.quote_number
+  document.getElementById('qtf-lead-id').value = q.lead_id || ''
+  document.getElementById('qtf-lead-email').value = q.lead_email || ''
+  const pd = custDigits(q.lead_phone)
+  const known = (CUSTOMERS || []).find(c => c.customer_type !== 'company' && ((pd.length >= 7 && custDigits(c.phone) === pd) || String(c.name).toLowerCase() === String(q.lead_name || '').toLowerCase()))
+  cbSet('qtf', { name: q.lead_name || '', phone: q.lead_phone || '', company: q.lead_company || '', custId: known ? known.id : null })
+  document.getElementById('qtf-date').value = ymdOf(q.issue_date)
+  document.getElementById('qtf-valid').value = ymdOf(q.valid_until)
+  document.getElementById('qtf-notes').value = q.notes || ''
+  document.getElementById('qtf-discount').value = String(+q.discount_amt || 0)
+  _qtLines = (q.lines || []).map(l => ({ service_id: l.service_id || null, description: l.description || '', quantity: +l.quantity || 1, unit_price: +l.unit_price || 0, vat_category: l.vat_category || 'S' }))
+  renderQtLines(); recalcQt()
+  await loadTplStore(); populateQtTermsDropdown()
+  document.getElementById('qtf-terms-text').value = q.terms_text || ''
+}
+async function deleteQuotation(id, num) {
+  if (!id) return
+  if (!confirm(`Delete quotation ${num || ''}? This cannot be undone.`)) return
+  try {
+    await apiFetch(`/${CID}/quotations/${id}`, { method: 'DELETE' })
+    showToast(`${num || 'Quotation'} deleted`)
+    if (document.getElementById('page-qt-view').style.display === 'block') closeQtView()
+    await loadQuotations()
+  } catch (e) { showToast(apiErr(e), 'error') }
+}
+async function previewQuotation(id) {
+  try { printQuotation(await apiFetch(`/${CID}/quotations/${id}`)) } catch (e) { showToast(apiErr(e), 'error') }
+}
+
+// Amount in words for the quotation total: "UAE Dirhams One Thousand Fifty Only"
+function aedWords(amount) {
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen']
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety']
+  const w3 = x => { let r = ''; if (x >= 100) { r += ones[Math.floor(x / 100)] + ' Hundred'; x %= 100; if (x) r += ' ' } if (x >= 20) { r += tens[Math.floor(x / 10)]; if (x % 10) r += '-' + ones[x % 10] } else if (x) r += ones[x]; return r }
+  const words = x => { if (!x) return 'Zero'; const out = []; for (const [d, l] of [[1e9, 'Billion'], [1e6, 'Million'], [1e3, 'Thousand'], [1, '']]) { const c = Math.floor(x / d); if (c) { out.push(w3(c) + (l ? ' ' + l : '')); x %= d } } return out.join(' ') }
+  const v = Math.round((+amount || 0) * 100), dh = Math.floor(v / 100), fils = v % 100
+  return 'UAE Dirhams ' + words(dh) + (fils ? ' and ' + words(fils) + ' Fils' : '') + ' Only'
+}
+
+const QT_CSS = `
+.qtd{width:794px;min-height:1120px;margin:0 auto;background:#fff;color:#1f2937;font-family:'Inter','Noto Sans','Segoe UI',Arial,sans-serif;font-size:12.5px;line-height:1.5;padding:38px 44px 30px;box-sizing:border-box;display:flex;flex-direction:column;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.qtd *{box-sizing:border-box}
+.qtd table{width:100%;border-collapse:collapse}
+.qtd-head{display:flex;justify-content:space-between;align-items:center;gap:24px;padding-bottom:16px;border-bottom:3px solid var(--ac)}
+.qtd-logo img{max-height:calc(70px * var(--logo-k,1));max-width:calc(230px * var(--logo-k,1));object-fit:contain;display:block}
+.qtd-logo .ph{font-size:22px;font-weight:800;color:var(--ac);max-width:300px;line-height:1.2}
+.qtd-co{text-align:right;font-size:11.5px;color:#4b5563;line-height:1.6;max-width:360px}
+.qtd-co .nm{font-size:15px;font-weight:800;color:#111827;margin-bottom:2px}
+.qtd-title{display:flex;justify-content:space-between;align-items:flex-end;margin:22px 0 18px;gap:20px}
+.qtd-title h1{margin:0;font-size:30px;letter-spacing:.18em;color:var(--ac);font-weight:800}
+.qtd-meta td{padding:3px 0 3px 18px;font-size:12px;white-space:nowrap}
+.qtd-meta td:first-child{color:#6b7280}
+.qtd-meta td:last-child{font-weight:700;text-align:right;color:#111827}
+.qtd-parties{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;margin-bottom:20px}
+.qtd-box{border:1px solid #e5e7eb;border-radius:8px;padding:12px 14px}
+.qtd-box .lb{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;margin-bottom:6px}
+.qtd-box .to{font-size:15px;font-weight:800;color:#111827}
+.qtd-box .co{font-size:13px;font-weight:700;color:#374151;margin-top:1px}
+.qtd-box .mt{font-size:11.5px;color:#6b7280;margin-top:3px}
+.qtd-sum{background:var(--ac-soft);border-color:transparent}
+.qtd-sum .big{font-size:22px;font-weight:800;color:var(--ac);margin-top:2px}
+.qtd-items th{background:var(--ac);color:#fff;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:9px 10px;text-align:left}
+.qtd-items td{padding:10px;border-bottom:1px solid #eef0f3;vertical-align:top}
+.qtd-items tbody tr:nth-child(even) td{background:#fafbfc}
+.qtd-items .n{width:34px;text-align:center;color:#6b7280}
+.qtd-items .r{text-align:right;white-space:nowrap}
+.qtd-items .c{text-align:center;white-space:nowrap}
+.qtd-bottom{display:flex;gap:28px;justify-content:space-between;margin-top:16px}
+.qtd-words{flex:1;font-size:11.5px;color:#4b5563}
+.qtd-words b{display:block;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#9ca3af;margin-bottom:3px}
+.qtd-tot{width:290px}
+.qtd-tot div{display:flex;justify-content:space-between;padding:6px 10px;font-size:12.5px;border-bottom:1px solid #eef0f3}
+.qtd-tot .g{background:var(--ac);color:#fff;font-weight:800;font-size:15px;border:0;border-radius:6px;margin-top:6px;padding:10px}
+.qtd-sec{margin-top:20px}
+.qtd-sec .lb{font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--ac);margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid #e5e7eb}
+.qtd-sec .tx{font-size:11.5px;color:#374151;white-space:pre-wrap;line-height:1.65}
+.qtd-sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:34px}
+.qtd-sign .ln{border-top:1px solid #9ca3af;padding-top:6px;font-size:11.5px;color:#4b5563;margin-top:42px}
+.qtd-sign .ln b{color:#111827}
+.qtd-foot{margin-top:auto;padding-top:14px;border-top:1px solid #e5e7eb;text-align:center;font-size:10.5px;color:#6b7280}
+@media print{.qtd{width:210mm;min-height:296mm;margin:0}}
+`
+// One A4 quotation page: logo on the left, company details on the right (same look as the invoices)
+function buildQuotationDoc(q) {
+  const cfg = { ...INV_DEFAULTS, ...((typeof INV_SET !== 'undefined' && INV_SET.config) || {}) }
+  const CO = window.branchIdentity ? branchIdentity(q.branch_id) : COMPANY
+  const logo = typeof INV_SET !== 'undefined' ? INV_SET.logo || '' : ''
+  const ac = /^#[0-9a-f]{6}$/i.test(cfg.accent) ? cfg.accent : '#1d467a'
+  const soft = '#' + [1, 3, 5].map(i => Math.round(255 - (255 - parseInt(ac.substr(i, 2), 16)) * 0.08).toString(16).padStart(2, '0')).join('')
+  const k = Math.min(2, Math.max(0.4, (parseFloat(cfg.qt_logo_size) || 100) / 100))
+  const e = dEsc, br = t => e(t).replace(/\r?\n/g, '<br>')
+  const aed = v => 'AED ' + (Number(v) || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const fmtD = v => { const y = ymdOf(v); return y ? new Date(y + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—' }
+  const vatLbl = { S: '5%', Z: '0%', E: 'Exempt', O: 'Govt fee' }
+  const lines = (q.lines || []).map((l, i) => `<tr><td class="n">${i + 1}</td><td>${e(l.description)}</td><td class="c">${+l.quantity % 1 ? (+l.quantity).toFixed(2) : +l.quantity}</td><td class="r">${aed(l.unit_price)}</td><td class="c">${vatLbl[l.vat_category] || e(l.vat_category)}</td><td class="r"><b>${aed(l.line_amount)}</b></td></tr>`).join('')
+  const disc = +q.discount_amt || 0
+  const foot = cfg.footer_line || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'Email: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join('  |  ')
+  const toName = q.lead_name && q.lead_name !== q.lead_company ? q.lead_name : ''
+  return `<style>${QT_CSS}</style>
+<div class="qtd" style="--ac:${ac};--ac-soft:${soft};--logo-k:${k}">
+  <div class="qtd-head">
+    <div class="qtd-logo">${logo ? `<img src="${logo}" alt="logo">` : `<div class="ph">${e(CO.name || '')}</div>`}</div>
+    <div class="qtd-co"><div class="nm">${e(CO.name || '')}</div>${CO.address ? br(String(CO.address).trim()) + '<br>' : ''}${CO.phone ? 'Tel: ' + e(CO.phone) + '<br>' : ''}${CO.email ? e(CO.email) + '<br>' : ''}${CO.trn ? 'TRN: ' + e(CO.trn) : ''}</div>
+  </div>
+  <div class="qtd-title">
+    <h1>QUOTATION</h1>
+    <table class="qtd-meta" style="width:auto;"><tr><td>Quotation No</td><td>${e(q.quote_number || '')}</td></tr><tr><td>Date</td><td>${fmtD(q.issue_date)}</td></tr><tr><td>Valid until</td><td>${fmtD(q.valid_until)}</td></tr></table>
+  </div>
+  <div class="qtd-parties">
+    <div class="qtd-box"><div class="lb">To</div>${toName ? `<div class="to">${e(toName)}</div>` : ''}${q.lead_company ? `<div class="${toName ? 'co' : 'to'}">${e(q.lead_company)}</div>` : ''}${!toName && !q.lead_company ? '<div class="to">—</div>' : ''}
+      ${[q.lead_phone, q.lead_email].filter(Boolean).length ? `<div class="mt">${[q.lead_phone, q.lead_email].filter(Boolean).map(e).join(' · ')}</div>` : ''}</div>
+    <div class="qtd-box qtd-sum"><div class="lb">Quotation total</div><div class="big">${aed(q.total)}</div><div class="mt">incl. VAT · valid until ${fmtD(q.valid_until)}</div></div>
+  </div>
+  <table class="qtd-items">
+    <thead><tr><th class="n">#</th><th>Description</th><th class="c">Qty</th><th class="r">Unit price</th><th class="c">VAT</th><th class="r">Amount</th></tr></thead>
+    <tbody>${lines || '<tr><td colspan="6" style="text-align:center;color:#9ca3af;">No items</td></tr>'}</tbody>
+  </table>
+  <div class="qtd-bottom">
+    <div class="qtd-words"><b>Amount in words</b>${e(aedWords(q.total))}${q.notes ? `<div style="margin-top:12px;"><b>Notes</b>${br(q.notes)}</div>` : ''}</div>
+    <div class="qtd-tot">
+      <div><span>Subtotal</span><span>${aed(q.subtotal)}</span></div>
+      ${disc > 0 ? `<div><span>Discount</span><span>-${aed(disc)}</span></div>` : ''}
+      <div><span>VAT (5%)</span><span>${aed(q.vat_amount)}</span></div>
+      <div class="g"><span>Total</span><span>${aed(q.total)}</span></div>
+    </div>
+  </div>
+  ${q.terms_text ? `<div class="qtd-sec"><div class="lb">Terms &amp; Conditions</div><div class="tx">${e(q.terms_text)}</div></div>` : ''}
+  <div class="qtd-sign">
+    <div><div class="ln"><b>For ${e(CO.name || '')}</b><br>${e(cfg.signatory || 'Authorized Signatory')}</div></div>
+    <div><div class="ln"><b>Accepted by the customer</b><br>Name, signature &amp; date</div></div>
+  </div>
+  <div class="qtd-foot">${foot ? e(foot) : ''}</div>
+</div>`
 }
 
 function doPrintQt() {
@@ -4838,7 +4927,7 @@ function doPrintQt() {
   const w = window.open('','_blank','width=860,height=900')
   w.document.write(`<!DOCTYPE html><html><head><title>Quotation</title>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap">
-    <style>*{box-sizing:border-box}body{font-family:'Inter','Poppins',sans-serif;margin:0;padding:40px;font-size:13px;}@media print{body{padding:0;}}</style>
+    <style>*{box-sizing:border-box}@page{size:A4;margin:0}body{margin:0;padding:0;background:#fff}@media screen{body{padding:16px;background:#e5e7eb}}</style>
     </head><body>${area}<script>window.onload=function(){window.print();window.onafterprint=function(){window.close()};}<\/script></body></html>`)
   w.document.close()
 }
@@ -5406,11 +5495,24 @@ function initAppearance() {
 
 // ══════════ TERMS & CONDITIONS TEMPLATES ══════════
 
-function getTplStore() {
-  try { return JSON.parse(localStorage.getItem('alnoor_tpl_terms')||'[]') } catch(e) { return [] }
+// T&C templates are shared by the whole company (stored on the server); older ones kept in this browser are moved up once
+let TPL_CACHE = null
+function getTplStore() { return TPL_CACHE || [] }
+async function loadTplStore() {
+  try {
+    let arr = await apiFetch(`/${CID}/terms-templates`)
+    if (!Array.isArray(arr)) arr = []
+    if (!arr.length) {
+      let local = []; try { local = JSON.parse(localStorage.getItem('alnoor_tpl_terms') || '[]') } catch (_) {}
+      if (local.length) { await apiFetch(`/${CID}/terms-templates`, { method: 'PUT', body: JSON.stringify(local) }); arr = local }
+    }
+    TPL_CACHE = arr
+  } catch (e) { if (!TPL_CACHE) TPL_CACHE = [] }
+  return TPL_CACHE
 }
 function saveTplStore(arr) {
-  try { localStorage.setItem('alnoor_tpl_terms', JSON.stringify(arr)) } catch(e) {}
+  TPL_CACHE = arr
+  apiFetch(`/${CID}/terms-templates`, { method: 'PUT', body: JSON.stringify(arr) }).catch(e => showToast('Templates not saved: ' + apiErr(e), 'error'))
 }
 
 function renderTplList() {
@@ -5478,42 +5580,23 @@ function deleteTpl(id) {
 }
 
 function populateQtTermsDropdown() {
-  const container = document.getElementById('qtf-terms-cards')
-  const hidden    = document.getElementById('qtf-terms-id')
-  const prev      = document.getElementById('qtf-terms-preview')
-  if (!container) return
+  const sel = document.getElementById('qtf-terms-select'), hidden = document.getElementById('qtf-terms-id')
+  if (!sel) return
   const arr = getTplStore()
-  hidden.value = ''
-  if (prev) { prev.style.display='none'; prev.textContent='' }
-  if (!arr.length) {
-    container.innerHTML = `<div style="font-size:12px;color:var(--fg3);padding:8px 0;">No templates yet. <span style="color:var(--accent);cursor:pointer;" onclick="nav('settings',document.querySelector('.nav-item[onclick*=settings]'));setTimeout(()=>switchTab('s-templates',document.querySelector('.tab-btn[onclick*=s-templates]')),200)">Create one →</span></div>`
-    return
-  }
-  container.innerHTML = arr.map(t => `
-    <div id="qtf-tpl-card-${t.id}" onclick="selectQtTpl(${t.id})"
-      style="cursor:pointer;padding:9px 12px;border-radius:8px;border:1.5px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:10px;transition:border-color .15s,background .15s;"
-      onmouseover="if(document.getElementById('qtf-terms-id').value!='${t.id}')this.style.borderColor='var(--accent)'"
-      onmouseout="if(document.getElementById('qtf-terms-id').value!='${t.id}'){this.style.borderColor='var(--border)';this.style.background='var(--surface)'}">
-      <div style="width:16px;height:16px;border-radius:50%;border:2px solid var(--border);flex-shrink:0;display:flex;align-items:center;justify-content:center;" id="qtf-tpl-radio-${t.id}"></div>
-      <div style="font-size:13px;font-weight:600;flex:1;">${t.name}</div>
-    </div>`).join('')
+  if (hidden) hidden.value = ''
+  sel.innerHTML = `<option value="">${arr.length ? '— Choose a terms template —' : 'No templates yet (Settings → Templates, or save the text below)'}</option>` +
+    arr.map(t => `<option value="${t.id}">${dEsc(t.name)}</option>`).join('')
+  sel.value = ''
 }
 
 function selectQtTpl(id) {
-  const hidden = document.getElementById('qtf-terms-id')
-  const prev   = document.getElementById('qtf-terms-preview')
-  const arr    = getTplStore()
-  // If clicking the already-selected one — deselect
-  if (hidden.value == id) {
-    hidden.value = ''
-    if (prev) { prev.style.display='none'; prev.textContent='' }
-    arr.forEach(t => resetQtTplCard(t.id, false))
-    return
-  }
-  hidden.value = id
-  arr.forEach(t => resetQtTplCard(t.id, t.id === id))
-  const tpl = arr.find(t=>t.id===id)
-  if (tpl && prev) { prev.textContent = tpl.body; prev.style.display='block' }
+  const ta = document.getElementById('qtf-terms-text'), hidden = document.getElementById('qtf-terms-id')
+  const t = getTplStore().find(x => String(x.id) === String(id))
+  if (hidden) hidden.value = t ? t.id : ''
+  if (!t) return
+  const cur = ta.value.trim()
+  if (cur && cur !== t.body.trim() && !confirm('Replace the terms text with the "' + t.name + '" template?')) { document.getElementById('qtf-terms-select').value = ''; return }
+  ta.value = t.body
 }
 
 function resetQtTplCard(id, active) {
@@ -5538,14 +5621,22 @@ function resetQtTplCard(id, active) {
 function onQtTermsChange() {} // kept for compat — now handled by selectQtTpl
 
 function getSelectedTermsText() {
-  const id = parseInt(document.getElementById('qtf-terms-id')?.value||0)
-  if (!id) return ''
-  const t = getTplStore().find(x=>x.id===id)
-  return t ? t.body : ''
+  const ta = document.getElementById('qtf-terms-text')
+  return ta ? ta.value.trim() : ''
+}
+function saveQtTermsAsTemplate() {
+  const body = getSelectedTermsText()
+  if (!body) { showToast('Type the terms first', 'error'); return }
+  const name = prompt('Name for this terms template:', '')
+  if (!name || !name.trim()) return
+  const arr = getTplStore().slice(); const t = { id: Date.now(), name: name.trim().slice(0, 100), body }
+  arr.push(t); saveTplStore(arr); populateQtTermsDropdown()
+  document.getElementById('qtf-terms-select').value = String(t.id)
+  showToast('Template saved')
 }
 
 // ── Called when Templates tab opens ──────────────────────
-function loadTemplatesTab() { renderTplList() }
+async function loadTemplatesTab() { renderTplList(); await loadTplStore(); renderTplList() }
 
 // Called when Appearance tab opens
 function loadAppearanceTab() {

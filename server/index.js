@@ -1334,7 +1334,7 @@ app.post('/api/:cid/quotations', async (req, res) => {
 
 app.patch('/api/:cid/quotations/:id', async (req, res) => {
   const { status, invoice_id, lead_name, lead_phone, lead_email, lead_company,
-          valid_until, notes, discount_amt, lines, terms_text } = req.body
+          issue_date, valid_until, notes, discount_amt, lines, terms_text } = req.body
   const fields = [], vals = []
   if (status       !== undefined) { fields.push('status=?');       vals.push(status) }
   if (invoice_id   !== undefined) { fields.push('invoice_id=?');   vals.push(invoice_id) }
@@ -1342,7 +1342,8 @@ app.patch('/api/:cid/quotations/:id', async (req, res) => {
   if (lead_phone   !== undefined) { fields.push('lead_phone=?');   vals.push(lead_phone) }
   if (lead_email   !== undefined) { fields.push('lead_email=?');   vals.push(lead_email) }
   if (lead_company !== undefined) { fields.push('lead_company=?'); vals.push(lead_company) }
-  if (valid_until  !== undefined) { fields.push('valid_until=?');  vals.push(valid_until) }
+  if (issue_date   !== undefined && issue_date) { fields.push('issue_date=?'); vals.push(issue_date) }
+  if (valid_until  !== undefined) { fields.push('valid_until=?');  vals.push(valid_until || null) }
   if (notes        !== undefined) { fields.push('notes=?');        vals.push(notes) }
   if (terms_text   !== undefined) { fields.push('terms_text=?');   vals.push(terms_text || null) }
   const [[mine]] = await pool.query(`SELECT id FROM quotations WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
@@ -1369,6 +1370,20 @@ app.patch('/api/:cid/quotations/:id', async (req, res) => {
     await pool.query(`UPDATE quotations SET ${fields.join(',')} WHERE id=? AND company_id=?`, vals)
   }
   res.json({ ok: true })
+})
+
+// Quotation terms & conditions templates, shared by the company
+app.get('/api/:cid/terms-templates', async (req, res) => {
+  const [[r]] = await pool.query('SELECT terms_templates FROM companies WHERE id=?', [req.params.cid])
+  let arr = []; try { arr = JSON.parse((r && r.terms_templates) || '[]') } catch (_) {}
+  res.json(Array.isArray(arr) ? arr : [])
+})
+app.put('/api/:cid/terms-templates', async (req, res) => {
+  if (!await hasPerm(req, 'quotations') && !await hasPerm(req, 'settings')) return res.status(403).json({ error: 'Not allowed' })
+  const list = Array.isArray(req.body) ? req.body : []
+  const clean = list.slice(0, 50).map(t => ({ id: Number(t.id) || Date.now(), name: String(t.name || '').trim().slice(0, 100), body: String(t.body || '').slice(0, 8000) })).filter(t => t.name && t.body)
+  await pool.query('UPDATE companies SET terms_templates=? WHERE id=?', [JSON.stringify(clean), req.params.cid])
+  res.json(clean)
 })
 
 app.delete('/api/:cid/quotations/:id', async (req, res) => {

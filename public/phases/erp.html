@@ -568,7 +568,8 @@ input[type=checkbox], input[type=radio] { min-height: 0; width: auto; }
 .qty-btn { width: 36px; height: 36px; border-radius: 8px; border: none; background: var(--surface); box-shadow: var(--shadow); }
 .qty-num { min-width: 28px; text-align: center; font-weight: 800; font-size: 14px; }
 .cart-price { display: flex; align-items: center; gap: 6px; }
-.cart-price input { width: 92px; min-height: 40px; text-align: right; font-weight: 700; color: var(--accent); padding: 6px 10px; }
+.cart-price input { width: 132px; min-height: 40px; text-align: right; font-weight: 700; color: var(--accent); padding: 6px 12px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
+.cart-price input::-webkit-outer-spin-button, .cart-price input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .cart-line-total { font-weight: 800; font-size: 14px; }
 .cart-totals { background: var(--surface2); }
 .total-row.grand { font-size: 20px; }

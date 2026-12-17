@@ -246,7 +246,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   created_by      INT            NULL,                  -- staff member who made the sale
   created_by_name VARCHAR(100)   NULL,
   no_stamp        TINYINT(1)     NOT NULL DEFAULT 0,    -- 1 = print this invoice without the PAID stamp
-  company_id      INT            NULL,                  -- the company billed (a customer of type company), if any
+  bill_company_id INT            NULL,                  -- the company billed (a customer of type company), if any
   company_name    VARCHAR(150)   NULL,
   deleted_at      DATETIME       NULL,                  -- set when an admin moves the invoice to Deleted (status='deleted')
   deleted_by      INT            NULL,

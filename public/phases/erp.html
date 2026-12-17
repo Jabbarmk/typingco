@@ -344,6 +344,18 @@ select { width: auto; }
 .cust-dd-add { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 14px; border: 0; border-top: 1px solid var(--border); background: var(--surface); color: var(--accent); font: inherit; font-weight: 700; font-size: 13px; cursor: pointer; text-align: left; position: sticky; bottom: 0; }
 .cust-dd-add:hover { background: var(--accent-light); }
 .cust-dd-empty { padding: 14px; color: var(--fg3); font-size: 12.5px; }
+.cb-grid { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: 10px 12px; }
+.cb-grid .full { grid-column: 1 / -1; }
+.cb-grid label { font-size: 11.5px; font-weight: 600; color: var(--fg2); display: block; margin-bottom: 4px; }
+.cb-grid label small { font-weight: 500; color: var(--fg3); }
+.cb-grid input { width: 100%; }
+.cb-status { margin-top: 10px; font-size: 12px; color: var(--fg3); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.cb-chip { padding: 3px 10px; border-radius: 20px; font-weight: 700; font-size: 11.5px; }
+.cb-chip.old { background: var(--green-light, #e7f7ee); color: var(--green, #15803d); }
+.cb-chip.new { background: var(--accent-light); color: var(--accent); }
+.cb-chip.walk { background: var(--surface2); color: var(--fg2); }
+.cb-clear { border: 0; background: none; color: var(--fg3); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; padding: 0 4px; }
+@media (max-width: 640px) { .cb-grid { grid-template-columns: minmax(0,1fr); } }
 .pos-walkin { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--fg3); flex-wrap: wrap; }
 .pos-walkin button { border: 1px dashed var(--border); background: none; border-radius: 20px; padding: 4px 12px; font: inherit; font-size: 12px; font-weight: 600; color: var(--fg2); cursor: pointer; }
 .pos-walkin button:hover { border-color: var(--accent); color: var(--accent); }
@@ -1099,30 +1111,18 @@ function doLogout() {
           <div class="card mb16">
             <div class="card-header">
               <span class="card-title pos-step"><span class="num">1</span>Customer</span>
-              <button class="btn btn-secondary btn-sm needs-customers_edit" onclick="openModal('new-customer-modal')">
+              <button class="btn btn-secondary btn-sm needs-customers_edit" onclick="openModal('new-customer-modal');_cbAfterNew='pos'">
                 <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>Add New
               </button>
             </div>
             <div class="card-body" style="padding:14px;">
-              <div class="cust-search-wrap">
-                <div class="search-bar">
-                  <svg width="18" height="18" fill="none" stroke="var(--fg3)" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                  <input type="text" id="cust-search" placeholder="Search name, mobile, email or TRN…  (↑ ↓ Enter)" oninput="searchCustomers()" onfocus="showAllCustomers()" onkeydown="custSearchKey(event)" autocomplete="off">
-                </div>
-                <div class="cust-dropdown" id="cust-dd"></div>
-                <div class="pos-walkin" id="pos-walkin">No customer picked = <b style="color:var(--fg2);">Walk-in</b>
-                  <button type="button" onclick="posNewCustomer()">＋ New customer</button>
-                </div>
+              <div class="cb-grid">
+                <div class="cb-f"><label>Customer name</label><input id="pos-cname" placeholder="Walk-in Customer" autocomplete="off" oninput="cbInput('pos','name')" onfocus="cbFocus('pos','name')" onkeydown="cbKey(event,'pos','name')"></div>
+                <div class="cb-f"><label>Mobile <small>(optional)</small></label><input id="pos-cphone" type="tel" inputmode="tel" placeholder="05X XXX XXXX" autocomplete="off" oninput="cbInput('pos','phone')" onfocus="cbFocus('pos','phone')" onkeydown="cbKey(event,'pos','phone')"></div>
+                <div class="cb-f full"><label>Company <small>(optional — type to search)</small></label><input id="pos-ccompany" placeholder="Search or type a company name" autocomplete="off" oninput="cbInput('pos','company')" onfocus="cbFocus('pos','company')" onkeydown="cbKey(event,'pos','company')"></div>
               </div>
-              <div id="selected-customer" style="display:none;margin-top:10px;padding:12px 14px;background:var(--accent-light);border-radius:var(--radius-sm);align-items:center;justify-content:space-between;">
-                <div id="sel-cust-photo" class="cust-dd-ava" style="width:40px;height:40px;margin-right:10px;display:none;"></div>
-                <div style="min-width:0;flex:1;">
-                  <div style="font-weight:700;font-size:14px;overflow-wrap:anywhere;" id="sel-cust-name"></div>
-                  <div style="font-size:12px;color:var(--fg2);" id="sel-cust-meta"></div>
-                </div>
-                <button class="btn-xs btn btn-secondary" onclick="clearCustomer(true)" aria-label="Change customer" style="flex-shrink:0;">Change</button>
-                <button class="btn-xs btn btn-secondary" onclick="clearCustomer()" aria-label="Walk-in customer" title="Make it a walk-in" style="flex-shrink:0;margin-left:6px;">✕</button>
-              </div>
+              <div class="cb-status" id="pos-cb-status"></div>
+              <div class="cust-dropdown" id="cust-dd"></div>
             </div>
           </div>
 
@@ -2875,21 +2875,17 @@ function doLogout() {
         <!-- Lead card -->
         <div class="card card-body">
           <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);margin-bottom:10px;">Lead / Customer</div>
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-            <div style="flex:1;min-width:160px;">
-              <div id="qtf-lead-display" style="font-weight:700;font-size:15px;color:var(--fg);">— Not selected —</div>
-              <div id="qtf-lead-sub" style="font-size:12px;color:var(--fg3);margin-top:2px;"></div>
-            </div>
-            <input type="hidden" id="qtf-lead-id">
-            <input type="hidden" id="qtf-lead-name">
-            <input type="hidden" id="qtf-lead-phone">
-            <input type="hidden" id="qtf-lead-email">
-            <input type="hidden" id="qtf-lead-company">
-            <div style="display:flex;gap:6px;">
-              <button class="btn btn-primary btn-sm" onclick="openCustPickerForQt()">Select Customer</button>
-              <button class="btn btn-secondary btn-sm" onclick="openLeadPickerForQt()">Select Lead</button>
-              <button class="btn btn-secondary btn-sm" onclick="openAddLeadForQt()">+ New Lead</button>
-            </div>
+          <div class="cb-grid">
+            <div class="cb-f"><label>Customer name</label><input id="qtf-cname" placeholder="Customer name" autocomplete="off" oninput="cbInput('qtf','name')" onfocus="cbFocus('qtf','name')" onkeydown="cbKey(event,'qtf','name')"></div>
+            <div class="cb-f"><label>Mobile <small>(optional)</small></label><input id="qtf-cphone" type="tel" inputmode="tel" placeholder="05X XXX XXXX" autocomplete="off" oninput="cbInput('qtf','phone')" onfocus="cbFocus('qtf','phone')" onkeydown="cbKey(event,'qtf','phone')"></div>
+            <div class="cb-f full"><label>Company <small>(optional — type to search)</small></label><input id="qtf-ccompany" placeholder="Search or type a company name" autocomplete="off" oninput="cbInput('qtf','company')" onfocus="cbFocus('qtf','company')" onkeydown="cbKey(event,'qtf','company')"></div>
+          </div>
+          <div class="cb-status" id="qtf-cb-status"></div>
+          <input type="hidden" id="qtf-lead-id">
+          <input type="hidden" id="qtf-lead-email">
+          <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" onclick="openLeadPickerForQt()">Select Lead</button>
+            <button class="btn btn-secondary btn-sm" onclick="openAddLeadForQt()">+ New Lead</button>
           </div>
         </div>
 
@@ -3241,7 +3237,6 @@ let SERVICES = []
 let CUSTOMERS = []
 let cart = []
 let invoiceCounter = 100
-let selectedCustomer = null
 const invoiceStore = {}
 
 // Company info loaded from DB + localStorage logo
@@ -3456,31 +3451,17 @@ function setCartPrice(id, val) {
   recalcCart()
 }
 
+// (kept for the assistant and older callers) put a saved customer on the bill
 function selectCustomer(name, meta, id) {
-  selectedCustomer = { name, meta, id };
-  document.getElementById('cust-search').value = '';
-  document.getElementById('cust-dd').classList.remove('open');
-  if (id) custRemember(id)
-  ;['.cust-search-wrap .search-bar', '#pos-walkin'].forEach(q => { const el = document.querySelector(q); if (el) el.style.display = 'none' })
-  const sel = document.getElementById('selected-customer');
-  document.getElementById('sel-cust-name').textContent = name;
-  document.getElementById('sel-cust-meta').textContent = meta;
-  const ph = document.getElementById('sel-cust-photo'), c = id ? (CUSTOMERS || []).find(x => x.id === id) : null
-  if (ph) { ph.style.display = c && c.has_photo ? 'flex' : 'none'; ph.innerHTML = c && c.has_photo ? `<img class="cust-photo" src="${custPhotoUrl(c)}" alt="">` : '' }
-  sel.style.display = 'flex';
+  const c = id ? (CUSTOMERS || []).find(x => x.id === id) : null
+  cbSet('pos', { name: c ? c.name : name, phone: c ? (c.phone || '') : String(meta || '').split(' · ')[0], custId: c ? c.id : null })
 }
 
 // change = true: open the search to pick someone else; otherwise the bill goes back to walk-in
-function clearCustomer(change) {
-  selectedCustomer = null;
-  document.getElementById('selected-customer').style.display = 'none';
-  const bar = document.querySelector('.cust-search-wrap .search-bar'), wi = document.getElementById('pos-walkin')
-  if (bar) bar.style.display = ''; if (wi) wi.style.display = ''
-  if (change) { const i = document.getElementById('cust-search'); if (i) { i.focus(); showAllCustomers() } }
-}
+function clearCustomer() { cbReset('pos') }
 
 document.addEventListener('click', e => {
-  if (!e.target.closest('.cust-search-wrap') && !e.target.closest('#cust-dd'))
+  if (!e.target.closest('.cb-f') && !e.target.closest('#cust-dd'))
     document.getElementById('cust-dd').classList.remove('open')
 })
 window.addEventListener('scroll', () => { if (document.getElementById('cust-dd').classList.contains('open')) positionCustDropdown() }, true)
@@ -3490,11 +3471,17 @@ let _postingInv = false
 async function postInvoice() {
   if (_postingInv) return
   if (cart.length === 0) { showToast('Add at least one service'); return; }
+  // who the bill is for; a typed name / mobile / company that is not saved yet is saved now
+  _postingInv = true
+  let cb
+  try { cb = await cbResolve('pos') }
+  catch (e) { _postingInv = false; let m = e.message; try { m = JSON.parse(m).error || m } catch (_) {} showToast('Could not save the customer: ' + m, 'error'); return }
+  _postingInv = false
   const t = cartTotals();
   const total = t.total, vat = t.vat;
   const afterDisc = t.net;                 // net of discount, before VAT (includes pass-through government fees)
   const subtotal = t.subtotalGross;
-  const custName = selectedCustomer ? selectedCustomer.name : 'Walk-in Customer';
+  const custName = cb.name || 'Walk-in Customer';
   const method = document.getElementById('pay-method').value;
   const methodKey = method.toLowerCase().replace(/ /g, '_');
 
@@ -3516,8 +3503,8 @@ async function postInvoice() {
       docLines.push({ description: /Government fee$/i.test(nm) ? nm : nm + ' — Government fee', qty: c.qty, unit: g, net: g * c.qty, vat: 0 })
     }
   })
-  const _cu = selectedCustomer && selectedCustomer.id ? (CUSTOMERS || []).find(c => c.id === selectedCustomer.id) : null
-  const custId = selectedCustomer?.id || null
+  const custId = cb.custId
+  const _cu = { trn: cb.trn, phone: cb.phone }
 
   // Save first: the server assigns the invoice number, so what is printed is what is stored
   _postingInv = true
@@ -3529,6 +3516,9 @@ async function postInvoice() {
       body: JSON.stringify({
         customer_id: custId,
         customer_name: custName,
+        customer_trn: cb.trn || null,
+        company_id: cb.companyId,
+        company_name: cb.company || null,
         issue_date: today,
         supply_date: today,
         subtotal: afterDisc,
@@ -3551,7 +3541,7 @@ async function postInvoice() {
 
   const invNum = saved.invoice_number
   const html = buildInvoiceDoc({
-    number: invNum, branch_id: saved.branch_id, date: new Date(), customer: custName, customer_trn: _cu ? (_cu.trn || '') : '', phone: _cu ? (_cu.phone || '') : '',
+    number: invNum, branch_id: saved.branch_id, date: new Date(), customer: custName, company: cb.company, customer_trn: _cu ? (_cu.trn || '') : '', phone: _cu ? (_cu.phone || '') : '',
     method: methodKey, status: 'posted', no_stamp: !!saved.no_stamp, bill_note: billNote(),
     subtotal: afterDisc, discount: t.discAmt, vat, total, lines: docLines,
   });
@@ -3563,6 +3553,7 @@ async function postInvoice() {
   openModal('invoice-modal');
   showToast('Invoice ' + invNum + ' posted — AED ' + total.toFixed(2));
   clearCart();
+  cbReset('pos');                          // the next bill starts as walk-in
   markQuotationInvoiced(saved.id);
   loadDashboardStats();
   refreshSales();
@@ -3916,7 +3907,6 @@ async function saveNewCustomer() {
   if (!name) { showToast('Enter customer name', 'error'); document.getElementById('nc-name').focus(); return; }
   const pickForQt = _qtAfterNewCust
   const pickForApp = _appAfterNewCust
-  const pickForPos = _posAfterNewCust
   const data = {
     name,
     phone: document.getElementById('nc-phone').value.trim() || null,
@@ -3954,7 +3944,7 @@ async function saveNewCustomer() {
     showToast('Customer saved — ' + name);
     if (pickForQt) pickCustomerForQt(saved.id)
     if (pickForApp) { populateAppCustomerDropdown(); document.getElementById('na-customer').value = String(saved.id) }
-    if (pickForPos) pickCust(saved.id)
+    if (_cbAfterNew) { cbSet(_cbAfterNew, { name: saved.name, phone: saved.phone || '', custId: saved.id }); _cbAfterNew = null }
     clearCustForm()
   } catch(e) {
     let msg = e.message; try { msg = JSON.parse(msg).error || msg } catch(_) {}
@@ -4131,7 +4121,7 @@ function closeModal(id) {
   if (id === 'new-customer-modal') {
     _custEditId = null
     _qtAfterNewCust = false
-    _posAfterNewCust = false
+    setTimeout(() => { _cbAfterNew = null }, 0)
     if (_appAfterNewCust) { _appAfterNewCust = false; document.getElementById('new-app-modal').hidden = false }
   }
   document.getElementById(id).hidden = true;
@@ -4414,12 +4404,8 @@ function openNewQuotation() {
   document.getElementById('qtf-id').value = ''
   document.getElementById('qt-form-title').textContent = 'New Quotation'
   document.getElementById('qtf-lead-id').value      = ''
-  document.getElementById('qtf-lead-name').value    = ''
-  document.getElementById('qtf-lead-phone').value   = ''
   document.getElementById('qtf-lead-email').value   = ''
-  document.getElementById('qtf-lead-company').value = ''
-  document.getElementById('qtf-lead-display').textContent = '— Not selected —'
-  document.getElementById('qtf-lead-sub').textContent = ''
+  cbReset('qtf')
   document.getElementById('qtf-date').value    = localISO()
   document.getElementById('qtf-valid').value   = new Date(Date.now()+30*864e5).toISOString().slice(0,10)
   document.getElementById('qtf-notes').value   = ''
@@ -4452,12 +4438,9 @@ function renderQtCustPicker() {
 function pickCustomerForQt(id) {
   const c = CUSTOMERS.find(x => x.id === id); if (!c) return
   document.getElementById('qtf-lead-id').value      = ''
-  document.getElementById('qtf-lead-name').value    = c.name
-  document.getElementById('qtf-lead-phone').value   = c.phone || ''
   document.getElementById('qtf-lead-email').value   = c.email || ''
-  document.getElementById('qtf-lead-company').value = c.customer_type === 'company' ? c.name : ''
-  document.getElementById('qtf-lead-display').textContent = c.name
-  document.getElementById('qtf-lead-sub').textContent = [c.phone, c.email].filter(Boolean).join(' · ') + ' · Customer'
+  if (c.customer_type === 'company') cbSet('qtf', { name: cbVal('qtf', 'name'), phone: cbVal('qtf', 'phone'), custId: CB.qtf.custId, company: c.name, companyId: c.id })
+  else cbSet('qtf', { name: c.name, phone: c.phone || '', custId: c.id })
   closeModal('qt-cust-picker')
 }
 function openNewCustForQt() { closeModal('qt-cust-picker'); openModal('new-customer-modal'); _qtAfterNewCust = true }
@@ -4499,12 +4482,8 @@ function pickLeadForQt(id) {
   const l = ALL_LEADS.find(x=>x.id===id)
   if (!l) return
   document.getElementById('qtf-lead-id').value      = l.id
-  document.getElementById('qtf-lead-name').value    = l.name
-  document.getElementById('qtf-lead-phone').value   = l.phone||''
   document.getElementById('qtf-lead-email').value   = l.email||''
-  document.getElementById('qtf-lead-company').value = l.company_name||''
-  document.getElementById('qtf-lead-display').textContent = l.name
-  document.getElementById('qtf-lead-sub').textContent = [l.phone, l.company_name].filter(Boolean).join(' · ')
+  cbSet('qtf', { name: l.name, phone: l.phone || '', company: l.company_name || '' })
   closeModal('lead-picker-modal')
 }
 
@@ -4607,16 +4586,19 @@ function recalcQt() {
 
 // ── Save quotation ────────────────────────────────────────
 async function saveQuotation(status, thenSend) {
-  const leadName = document.getElementById('qtf-lead-name').value.trim()
-  if (!leadName) { showToast('Select or enter a lead first','error'); return }
+  if (!cbVal('qtf', 'name') && !cbVal('qtf', 'company')) { showToast('Enter the customer name (or a company)','error'); document.getElementById('qtf-cname').focus(); return }
   if (!_qtLines.length) { showToast('Add at least one line item','error'); return }
+  let cb
+  try { cb = await cbResolve('qtf') }   // a typed name / company that is not saved yet is saved as a customer
+  catch (e) { let m = e.message; try { m = JSON.parse(m).error || m } catch (_) {} showToast('Could not save the customer: ' + m, 'error'); return }
+  const leadName = cb.name || cb.company
   const id    = document.getElementById('qtf-id').value
   const body  = {
     lead_id:      parseInt(document.getElementById('qtf-lead-id').value)||null,
     lead_name:    leadName,
-    lead_phone:   document.getElementById('qtf-lead-phone').value.trim(),
+    lead_phone:   cb.phone,
     lead_email:   document.getElementById('qtf-lead-email').value.trim(),
-    lead_company: document.getElementById('qtf-lead-company').value.trim(),
+    lead_company: cb.company,
     issue_date:   document.getElementById('qtf-date').value,
     valid_until:  document.getElementById('qtf-valid').value||null,
     notes:        document.getElementById('qtf-notes').value.trim(),
@@ -4899,15 +4881,9 @@ function loadQuotationIntoPOS(q) {
     (q.lead_name && c.name.toLowerCase() === q.lead_name.toLowerCase()) ||
     (q.lead_phone && c.phone && c.phone.replace(/\D/g,'') === q.lead_phone.replace(/\D/g,''))
   )
-  if (matched) {
-    selectCustomer(matched.name, (matched.phone||'') + (matched.emirate ? ' · '+matched.emirate : ''), matched.id)
-  } else if (q.lead_name) {
-    // No match — inject as a named walk-in so the invoice carries the lead name
-    selectedCustomer = { name: q.lead_name, meta: q.lead_phone||'', id: null }
-    document.getElementById('sel-cust-name').textContent = q.lead_name
-    document.getElementById('sel-cust-meta').textContent = q.lead_phone||''
-    document.getElementById('selected-customer').style.display = 'flex'
-  }
+  // name, mobile and company come across; anything not saved yet is saved when the sale is completed
+  cbSet('pos', { name: matched ? matched.name : (q.lead_name || ''), phone: (matched && matched.phone) || q.lead_phone || '',
+    custId: matched ? matched.id : null, company: q.lead_company || '' })
   // Push each line directly into cart (addToCart only accepts a numeric service ID from SERVICES)
   // A service's government-fee line is folded back into that service, so the sale splits it exactly as the quotation did;
   // any other 0% line is carried as a government (no VAT, no discount) amount.
@@ -5863,7 +5839,7 @@ const INV_CSS = `
 function invFromApi(inv) {
   const cu = inv.customer_id ? (CUSTOMERS || []).find(c => c.id === inv.customer_id) : null
   return {
-    number: inv.invoice_number, branch_id: inv.branch_id, date: inv.issue_date, customer: inv.customer_name || inv.customer_full_name || 'Walk-in Customer',
+    number: inv.invoice_number, branch_id: inv.branch_id, date: inv.issue_date, customer: inv.customer_name || inv.customer_full_name || 'Walk-in Customer', company: inv.company_name || '',
     customer_trn: inv.customer_trn || (cu && cu.trn) || '', phone: cu ? (cu.phone || '') : '',
     method: inv.payment_method || 'cash', status: inv.status || 'posted', no_stamp: !!+inv.no_stamp,
     bill_note: inv.notes == null ? undefined : String(inv.notes),
@@ -5880,6 +5856,9 @@ function buildInvoiceDoc(inv, set) {
   const L = k => (cfg[k] || INV_DEFAULTS[k] || '')   // an emptied label falls back to its default
   const e = dEsc, aed = n => 'AED ' + (Number(n) || 0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const logo = set.logo || ''
+  // Bill To: the person's name, then the company (a walk-in with a company prints the company only)
+  const custLine = inv.company && /^walk-?in/i.test(inv.customer || '') ? '' : (inv.customer || '')
+  const billTo = [custLine, inv.company].filter(Boolean).map(x => e(x)).join('<br>') || e(inv.customer || '')
   const logoK = Math.min(2, Math.max(0.4, (parseFloat(cfg.logo_size) || 100) / 100))   // Settings → logo size on invoices
   const paid = inv.status === 'posted' && inv.method !== 'customer_credit'
   const stampText = inv.status === 'void' ? 'VOID' : (cfg.stamp_text || 'PAID')
@@ -5921,7 +5900,7 @@ function buildInvoiceDoc(inv, set) {
   </div>
   <div class="bi-title">${e(String(cfg.title_en || 'Invoice').toUpperCase())}</div>
   <div class="bx-info">
-    <div>${bxRow('Invoice No', 'رقم الفاتورة', `<span data-invnum>${e(inv.number)}</span>`)}${bxRow('Customer', 'زبون', e(inv.customer))}${bxRow('Payment Method', 'طريقة الدفع', e(method))}${inv.customer_trn ? bxRow('Customer TRN', 'الرقم الضريبي', e(inv.customer_trn)) : ''}</div>
+    <div>${bxRow('Invoice No', 'رقم الفاتورة', `<span data-invnum>${e(inv.number)}</span>`)}${custLine || !inv.company ? bxRow('Customer', 'زبون', e(custLine || inv.customer)) : ''}${inv.company ? bxRow('Company', 'الشركة', e(inv.company)) : ''}${bxRow('Payment Method', 'طريقة الدفع', e(method))}${inv.customer_trn ? bxRow('Customer TRN', 'الرقم الضريبي', e(inv.customer_trn)) : ''}</div>
     <div>${bxRow('Date', 'التاريخ', e(dateStr))}${bxRow('Printed At', 'طبع في', e(printed))}${inv.phone ? bxRow('Mobile No', 'رقم الجوال', e(inv.phone)) : ''}${bxRow('Status', 'الحالة', e(inv.status === 'void' ? 'Void' : paid ? 'Paid' : 'Unpaid'))}</div>
   </div>
   <div class="ovx"><table class="bi-items">
@@ -5962,7 +5941,7 @@ function buildInvoiceDoc(inv, set) {
     <div class="mt-title">${e(String(cfg.title_en || 'Invoice').toUpperCase())}</div>
     <div class="mt-date"><b>Date:</b> ${e(dateStr)}</div>
     <div class="mt-parties">
-      <div><div class="mt-h">${e(L('lbl_billed_to'))}</div><div>${e(inv.customer)}</div>${inv.phone ? `<div>${e(inv.phone)}</div>` : ''}${inv.customer_trn ? `<div>TRN: ${e(inv.customer_trn)}</div>` : ''}</div>
+      <div><div class="mt-h">${e(L('lbl_billed_to'))}</div><div>${billTo}</div>${inv.phone ? `<div>${e(inv.phone)}</div>` : ''}${inv.customer_trn ? `<div>TRN: ${e(inv.customer_trn)}</div>` : ''}</div>
       <div><div class="mt-h">From:</div><div>${e(CO.name)}</div>${addr ? `<div>${addr}</div>` : ''}${CO.email ? `<div>${e(CO.email)}</div>` : ''}${CO.trn ? `<div>TRN: ${e(CO.trn)}</div>` : ''}</div>
     </div>
     <div class="ovx"><table class="mt-items">
@@ -6000,7 +5979,7 @@ function buildInvoiceDoc(inv, set) {
   </div>
   <div class="zy-title"><span>${e(String(cfg.title_en || 'Invoice').toUpperCase())}</span></div>
   <div class="zy-meta">
-    <div class="zy-bill"><div class="zy-lb">Bill To</div><div class="zy-cust">${e(inv.customer)}</div>${inv.phone ? `<div>${e(inv.phone)}</div>` : ''}${inv.customer_trn ? `<div>TRN: ${e(inv.customer_trn)}</div>` : ''}</div>
+    <div class="zy-bill"><div class="zy-lb">Bill To</div><div class="zy-cust">${billTo}</div>${inv.phone ? `<div>${e(inv.phone)}</div>` : ''}${inv.customer_trn ? `<div>TRN: ${e(inv.customer_trn)}</div>` : ''}</div>
     <table class="zy-kv">
       <tr><th>Invoice#</th><td data-invnum>${e(inv.number)}</td></tr>
       <tr><th>Invoice Date</th><td>${e(dateStr)}</td></tr>
@@ -6976,8 +6955,8 @@ function renderCustomersPage(customers) {
 function quickBillCustomer(id) {
   const c = CUSTOMERS.find(x => x.id === id)
   if (!c) return
-  selectedCustomer = { name: c.name, meta: c.phone||'', id: c.id }
   nav('pos', document.querySelector('.nav-item[onclick*="pos"]'))
+  cbSet('pos', c.customer_type === 'company' ? { company: c.name, companyId: c.id } : { name: c.name, phone: c.phone || '', custId: c.id })
 }
 
 async function viewCustomerById(id) {
@@ -7111,7 +7090,7 @@ function renderCustDropdown(customers) {
   populateAppCustomerDropdown()
   const dd = document.getElementById('cust-dd')
   if (!dd) return
-  if (customers === CUSTOMERS) { custDropdownFill(); return }   // the Billing picker builds its own list
+  if (customers === CUSTOMERS) return   // Billing / Quotation use the customer box (cbSuggest)
   dd.innerHTML = customers.map(c => {
     const cfg = CUST_TYPE_CFG[c.customer_type] || CUST_TYPE_CFG.individual
     return `<div class="cust-dd-item" onclick="selectCustomer('${c.name.replace(/'/g,"\\'")}','${(c.phone||'').replace(/'/g,"\\'")} · ${c.emirate||''}',${c.id})">
@@ -7127,31 +7106,17 @@ function renderCustDropdown(customers) {
 }
 
 function positionCustDropdown() {
-  const input = document.getElementById('cust-search')
+  const input = _cbActive ? cbEl(_cbActive.p, _cbActive.kind) : null
   const dd = document.getElementById('cust-dd')
   if (!input || !dd) return
-  const rect = (input.closest('.search-bar') || input).getBoundingClientRect()
+  const rect = input.getBoundingClientRect()
   dd.style.top   = (rect.bottom + 4) + 'px'
   dd.style.left  = Math.max(8, rect.left) + 'px'
-  dd.style.width = Math.min(rect.width, window.innerWidth - 16) + 'px'
+  dd.style.width = Math.min(Math.max(rect.width, 300), window.innerWidth - 16) + 'px'
   dd.style.maxHeight = Math.max(160, window.innerHeight - rect.bottom - 90) + 'px'
 }
 
-function showAllCustomers() {
-  const dd = document.getElementById('cust-dd')
-  if (!dd) return
-  custDropdownFill()
-  positionCustDropdown()
-  dd.classList.add('open')
-}
 
-function searchCustomers() {
-  const dd = document.getElementById('cust-dd')
-  if (!dd) return
-  custDropdownFill()
-  positionCustDropdown()
-  dd.classList.add('open')
-}
 
 // ── Billing customer picker: recent first, search by name / mobile / email / TRN, keyboard, add new in place ──
 const custRecentKey = () => 'pos_recent_cust_' + CID
@@ -7177,10 +7142,20 @@ function custHi(text, q) {
   const i = String(text || '').toLowerCase().indexOf(q)
   return i < 0 ? t : dEsc(text.slice(0, i)) + '<mark>' + dEsc(text.slice(i, i + q.length)) + '</mark>' + dEsc(text.slice(i + q.length))
 }
-function custRow(c, q) {
+// New customer from Billing: what was typed goes into the form (a number → mobile, else → name); once saved it is picked
+
+// ── Customer box (Billing and Quotation): name, mobile (optional), company (optional) ──
+// From 4 letters / 4 digits it lists saved customers with their mobile; the company box lists companies as you type.
+// Anything typed that is not a saved customer / company is saved as a new one when the sale or quotation is saved.
+// Empty name and mobile on a bill = Walk-in Customer.
+const CB = { pos: { custId: null, companyId: null }, qtf: { custId: null, companyId: null } }
+let _cbActive = null, _cbAfterNew = null
+const cbEl = (p, kind) => document.getElementById(p + '-c' + kind)       // pos-cname, pos-cphone, pos-ccompany …
+const cbVal = (p, kind) => { const el = cbEl(p, kind); return el ? el.value.trim() : '' }
+function cbRow(c, q, onclick) {
   const cfg = CUST_TYPE_CFG[c.customer_type] || CUST_TYPE_CFG.individual
-  const meta = [c.phone, c.emirate].filter(Boolean).join(' · ') || 'No mobile saved'
-  return `<div class="cust-dd-item" data-cid="${c.id}" onclick="pickCust(${c.id})">
+  const meta = [c.phone, c.customer_type === 'company' ? c.trn && 'TRN ' + c.trn : c.emirate].filter(Boolean).join(' · ') || (c.customer_type === 'company' ? 'Company' : 'No mobile saved')
+  return `<div class="cust-dd-item" data-cid="${c.id}" onclick="${onclick}">
     <div class="cust-dd-row">
       <span class="cust-dd-ava">${c.has_photo ? custPhotoImg(c) : cfg.icon}</span>
       <div style="min-width:0;"><div class="nm">${custHi(c.name, q)}</div><div class="mt">${custHi(meta, q)}</div></div>
@@ -7188,60 +7163,116 @@ function custRow(c, q) {
     </div>
   </div>`
 }
-function custDropdownFill() {
-  const dd = document.getElementById('cust-dd'), input = document.getElementById('cust-search')
-  if (!dd) return
-  const raw = input ? input.value.trim() : '', q = raw.toLowerCase(), qd = custDigits(raw)
-  const all = CUSTOMERS || []
-  let html = ''
-  if (!q) {
-    const rec = custRecent().map(id => all.find(c => c.id === id)).filter(Boolean)
-    if (rec.length) html += '<div class="cust-dd-sec">Recent</div>' + rec.map(c => custRow(c, '')).join('')
-    html += `<div class="cust-dd-sec">All customers (${all.length})</div>` + all.slice(0, 60).map(c => custRow(c, '')).join('')
-    if (all.length > 60) html += '<div class="cust-dd-empty">Type to search all ' + all.length + ' customers…</div>'
-  } else {
-    const hits = all.map(c => [c, custScore(c, q, qd)]).filter(x => x[1]).sort((a, b) => a[1] - b[1] || String(a[0].name).localeCompare(b[0].name)).slice(0, 60)
-    html += hits.length ? hits.map(([c]) => custRow(c, q)).join('') : `<div class="cust-dd-empty">No customer matches “${dEsc(raw)}”.</div>`
+function cbMatches(p, kind) {
+  const raw = cbVal(p, kind), q = raw.toLowerCase(), qd = custDigits(raw), all = CUSTOMERS || []
+  if (kind === 'company') {
+    return all.filter(c => c.customer_type === 'company' && (!q || String(c.name || '').toLowerCase().includes(q)))
+      .sort((a, b) => (String(b.name).toLowerCase().startsWith(q) - String(a.name).toLowerCase().startsWith(q)) || String(a.name).localeCompare(b.name)).slice(0, 40)
   }
-  const addLabel = q ? `＋ Add “${dEsc(raw)}” as a new customer` : '＋ New customer'
-  if (can('customers_edit')) html += `<button type="button" class="cust-dd-add" onclick="posNewCustomer()">${addLabel}</button>`
-  dd.innerHTML = html
-  const first = dd.querySelector('.cust-dd-item'); if (first && q) first.classList.add('kb-active')
+  const enough = kind === 'phone' ? raw.replace(/\D/g, '').length >= 4 && qd.length >= 2 : q.replace(/\s+/g, '').length >= 4   // 4 digits as typed (0501…)
+  if (!enough) return null
+  return all.filter(c => c.customer_type !== 'company')
+    .map(c => [c, kind === 'phone' ? (custDigits(c.phone).includes(qd) ? 1 : 0) : custScore(c, q, qd)]).filter(x => x[1])
+    .sort((a, b) => a[1] - b[1] || String(a[0].name).localeCompare(b[0].name)).slice(0, 40).map(x => x[0])
 }
-function pickCust(id) {
+function cbSuggest(p, kind) {
+  const dd = document.getElementById('cust-dd'); if (!dd) return
+  _cbActive = { p, kind }
+  const rows = cbMatches(p, kind)
+  if (!rows || !rows.length) { dd.classList.remove('open'); return }
+  const q = cbVal(p, kind).toLowerCase()
+  dd.innerHTML = (kind === 'company' ? '<div class="cust-dd-sec">Companies</div>' : '<div class="cust-dd-sec">Saved customers</div>') +
+    rows.map(c => cbRow(c, kind === 'phone' ? '' : q, `cbPick('${p}','${kind}',${c.id})`)).join('')
+  positionCustDropdown()
+  dd.classList.add('open')
+}
+function cbFocus(p, kind) { _cbActive = { p, kind }; if (kind === 'company' || cbVal(p, kind)) cbSuggest(p, kind) }
+function cbInput(p, kind) {
+  if (kind === 'company') CB[p].companyId = null
+  else CB[p].custId = null              // typed again: no longer the picked customer until one is picked
+  cbSuggest(p, kind); cbStatus(p)
+}
+function cbPick(p, kind, id) {
   const c = (CUSTOMERS || []).find(x => x.id === id); if (!c) return
-  selectCustomer(c.name, [c.phone, c.emirate].filter(Boolean).join(' · '), c.id)
+  if (kind === 'company') { cbEl(p, 'company').value = c.name; CB[p].companyId = c.id }
+  else { cbEl(p, 'name').value = c.name; cbEl(p, 'phone').value = c.phone || ''; CB[p].custId = c.id; custRemember(c.id) }
+  document.getElementById('cust-dd').classList.remove('open')
+  cbStatus(p)
 }
-function custSearchKey(e) {
+function cbKey(e, p, kind) {
   const dd = document.getElementById('cust-dd')
   if (e.key === 'Escape') { dd.classList.remove('open'); return }
-  if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return
-  if (!dd.classList.contains('open')) { showAllCustomers(); return }
+  if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key) || !dd.classList.contains('open')) return
   const items = [...dd.querySelectorAll('.cust-dd-item')]
-  let i = items.findIndex(x => x.classList.contains('kb-active'))
-  if (e.key === 'Enter') {
-    e.preventDefault()
-    if (i >= 0) pickCust(+items[i].dataset.cid)
-    else if (!items.length && e.target.value.trim()) posNewCustomer()
-    return
-  }
-  e.preventDefault()
   if (!items.length) return
+  e.preventDefault()
+  let i = items.findIndex(x => x.classList.contains('kb-active'))
+  if (e.key === 'Enter') { if (i < 0) i = 0; cbPick(p, kind, +items[i].dataset.cid); return }
   items.forEach(x => x.classList.remove('kb-active'))
   i = e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1)
   items[i].classList.add('kb-active'); items[i].scrollIntoView({ block: 'nearest' })
 }
-// New customer from Billing: what was typed goes into the form (a number → mobile, else → name); once saved it is picked
-let _posAfterNewCust = false
-function posNewCustomer() {
-  const i = document.getElementById('cust-search'), typed = i ? i.value.trim() : ''
-  document.getElementById('cust-dd').classList.remove('open')
-  openModal('new-customer-modal'); _posAfterNewCust = true
-  if (typed) {
-    const isNum = /^[+\d\s()-]{5,}$/.test(typed)
-    const f = document.getElementById(isNum ? 'nc-phone' : 'nc-name'); if (f) f.value = typed
+function cbStatus(p) {
+  const el = document.getElementById(p + '-cb-status'); if (!el) return
+  const name = cbVal(p, 'name'), phone = cbVal(p, 'phone'), company = cbVal(p, 'company'), st = CB[p]
+  const when = p === 'pos' ? 'with this sale' : 'with this quotation'
+  const chips = []
+  if (!name && !phone) chips.push(p === 'pos' ? '<span class="cb-chip walk">Walk-in Customer</span>' : '')
+  else if (st.custId) chips.push('<span class="cb-chip old">✓ Saved customer</span>')
+  else chips.push(`<span class="cb-chip new">＋ New customer — saved ${when}</span>`)
+  if (company) chips.push(st.companyId ? '<span class="cb-chip old">✓ Saved company</span>' : `<span class="cb-chip new">＋ New company — saved ${when}</span>`)
+  if (name || phone || company) chips.push(`<button type="button" class="cb-clear" onclick="cbReset('${p}')">Clear</button>`)
+  el.innerHTML = chips.join('')
+}
+function cbReset(p) {
+  ;['name', 'phone', 'company'].forEach(k => { const el = cbEl(p, k); if (el) el.value = '' })
+  CB[p] = { custId: null, companyId: null }
+  cbStatus(p)
+}
+// fill the box from code (assistant, quotation → bill, lead picker)
+function cbSet(p, { name = '', phone = '', company, custId = null, companyId = null } = {}) {
+  const set = (k, v) => { const el = cbEl(p, k); if (el) el.value = v || '' }
+  set('name', name); set('phone', phone); CB[p].custId = custId
+  if (company !== undefined) {
+    set('company', company)
+    const co = companyId ? null : (CUSTOMERS || []).find(c => c.customer_type === 'company' && company && String(c.name).toLowerCase() === String(company).toLowerCase())
+    CB[p].companyId = companyId || (co ? co.id : null)
   }
-  setTimeout(() => { const n = document.getElementById(typed && !/^[+\d\s()-]{5,}$/.test(typed) ? 'nc-phone' : 'nc-name'); if (n) n.focus() }, 50)
+  cbStatus(p)
+}
+// Work out who the document is for, saving a new customer / company when what was typed is not saved yet.
+// Returns { custId, name, phone, companyId, company, trn }.
+async function cbResolve(p) {
+  const name = cbVal(p, 'name'), phone = cbVal(p, 'phone'), company = cbVal(p, 'company'), st = CB[p], all = CUSTOMERS || []
+  const save = async body => {
+    const c = await apiFetch(`/${CID}/customers`, { method: 'POST', body: JSON.stringify(body) })
+    all.push(c); if (typeof renderCustomersPage === 'function') renderCustomersPage(CUSTOMERS)
+    return c
+  }
+  let person = null
+  if (name || phone) {
+    const pd = custDigits(phone)
+    person = (st.custId && all.find(c => c.id === st.custId)) ||
+      (pd.length >= 7 && all.find(c => c.customer_type !== 'company' && custDigits(c.phone) === pd)) ||
+      (name && all.find(c => c.customer_type !== 'company' && String(c.name).toLowerCase() === name.toLowerCase() && (!pd || !custDigits(c.phone) || custDigits(c.phone) === pd))) ||
+      await save({ name: name || phone, phone: phone || null, customer_type: 'individual' })
+    if (person && phone && !person.phone) {     // a mobile typed for a saved customer without one: keep it
+      try { await apiFetch(`/${CID}/customers/${person.id}`, { method: 'PATCH', body: JSON.stringify({ phone }) }); person.phone = phone } catch (_) {}
+    }
+    CB[p].custId = person.id
+  }
+  let co = null
+  if (company) {
+    co = (st.companyId && all.find(c => c.id === st.companyId)) ||
+      all.find(c => c.customer_type === 'company' && String(c.name).toLowerCase() === company.toLowerCase()) ||
+      await save({ name: company, customer_type: 'company' })
+    CB[p].companyId = co.id
+  }
+  cbStatus(p)
+  return {
+    custId: person ? person.id : null, name: person ? (name || person.name) : (name || ''), phone: phone || (person && person.phone) || '',
+    companyId: co ? co.id : null, company: co ? co.name : '', trn: (co && co.trn) || (person && person.trn) || '',
+  }
 }
 // Billing → "Add a note": starts with the template's note, edit it for this bill
 function billNoteToggle() {
@@ -7265,7 +7296,7 @@ function renderSalesTable(invoices) {
     return `<tr>
       <td style="font-family:'DM Mono',monospace;font-size:11px;">${inv.invoice_number}</td>
       <td>${date}</td>
-      <td>${inv.customer_name||inv.customer_full_name||'Walk-in'}</td>
+      <td>${dEsc(inv.customer_name||inv.customer_full_name||'Walk-in')}${inv.company_name ? `<div style="font-size:11px;color:var(--fg3);">${dEsc(inv.company_name)}</div>` : ''}</td>
       <td>—</td>
       <td>AED ${parseFloat(inv.subtotal||0).toFixed(2)}</td>
       <td>AED ${parseFloat(inv.vat_amount||0).toFixed(2)}</td>

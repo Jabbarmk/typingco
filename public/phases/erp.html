@@ -4834,6 +4834,11 @@ const QT_CSS = `
 .qtd-box .mt{font-size:11.5px;color:#6b7280;margin-top:3px}
 .qtd-sum{background:var(--ac-soft);border-color:transparent}
 .qtd-sum .big{font-size:22px;font-weight:800;color:var(--ac);margin-top:2px}
+.qtd-det{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;padding:4px 0;border-bottom:1px solid rgba(0,0,0,.06)}
+.qtd-det:last-child{border-bottom:0}
+.qtd-det span{color:#6b7280}
+.qtd-det b{color:#111827}
+.qtd-det b.no{color:var(--ac);font-size:14px}
 .qtd-items th{background:var(--ac);color:#fff;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;padding:9px 10px;text-align:left}
 .qtd-items td{padding:10px;border-bottom:1px solid #eef0f3;vertical-align:top}
 .qtd-items tbody tr:nth-child(even) td{background:#fafbfc}
@@ -4879,12 +4884,14 @@ function buildQuotationDoc(q) {
   </div>
   <div class="qtd-title">
     <h1>QUOTATION</h1>
-    <table class="qtd-meta" style="width:auto;"><tr><td>Quotation No</td><td>${e(q.quote_number || '')}</td></tr><tr><td>Date</td><td>${fmtD(q.issue_date)}</td></tr><tr><td>Valid until</td><td>${fmtD(q.valid_until)}</td></tr></table>
   </div>
   <div class="qtd-parties">
     <div class="qtd-box"><div class="lb">To</div>${toName ? `<div class="to">${e(toName)}</div>` : ''}${q.lead_company ? `<div class="${toName ? 'co' : 'to'}">${e(q.lead_company)}</div>` : ''}${!toName && !q.lead_company ? '<div class="to">—</div>' : ''}
       ${[q.lead_phone, q.lead_email].filter(Boolean).length ? `<div class="mt">${[q.lead_phone, q.lead_email].filter(Boolean).map(e).join(' · ')}</div>` : ''}</div>
-    <div class="qtd-box qtd-sum"><div class="lb">Quotation total</div><div class="big">${aed(q.total)}</div><div class="mt">incl. VAT · valid until ${fmtD(q.valid_until)}</div></div>
+    <div class="qtd-box qtd-sum"><div class="lb">Quotation details</div>
+      <div class="qtd-det"><span>Quotation No</span><b class="no">${e(q.quote_number || '')}</b></div>
+      <div class="qtd-det"><span>Date</span><b>${fmtD(q.issue_date)}</b></div>
+      <div class="qtd-det"><span>Valid until</span><b>${fmtD(q.valid_until)}</b></div></div>
   </div>
   <table class="qtd-items">
     <thead><tr><th class="n">#</th><th>Description</th><th class="c">Qty</th><th class="r">Unit price</th><th class="c">VAT</th><th class="r">Amount</th></tr></thead>

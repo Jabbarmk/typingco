@@ -380,6 +380,17 @@ select { width: auto; }
 .cust-tab-btn:hover:not(.active) { color: var(--fg); }
 .cust-card { background: var(--surface); border-radius: var(--radius); border: 1.5px solid var(--border); padding: 18px; cursor: pointer; transition: box-shadow .18s, border-color .18s, transform .18s; display: flex; flex-direction: column; gap: 10px; }
 .cust-card:hover { border-color: var(--accent); box-shadow: 0 4px 20px rgba(21,101,216,.12); transform: translateY(-2px); }
+.cust-card.inactive { opacity: .6; }
+.cust-staff { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 2px; }
+.cust-staff-row { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 4px 6px; border-radius: 8px; cursor: pointer; }
+.cust-staff-row:hover { background: var(--surface2); }
+.cust-staff-row .ava { width: 22px; height: 22px; border-radius: 7px; background: #e6f4ff; color: #0ea5e9; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; }
+.cust-staff-row .ava img { width: 100%; height: 100%; object-fit: cover; }
+.cust-staff-row .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.cust-staff-row .ds { color: var(--fg3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.cust-emp-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: #7c3aed; background: #f0e6ff; padding: 2px 8px; border-radius: 99px; }
+.cust-sub td:first-child + td { padding-left: 34px; }
+.cust-sub td { background: color-mix(in srgb, var(--surface2) 55%, transparent); }
 .cust-card-avatar { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800; flex-shrink: 0; }
 .cust-card-info { flex: 1; min-width: 0; }
 .cprof-tab { background: none; border: none; padding: 9px 16px; font-size: 13px; font-weight: 600; color: var(--fg3); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s, border-color .15s; }
@@ -564,6 +575,12 @@ input[type=checkbox], input[type=radio] { min-height: 0; width: auto; }
 .cart-item { flex-direction: column; align-items: stretch; background: var(--surface); border-radius: 12px; padding: 12px; box-shadow: var(--shadow); }
 .cart-item-top { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
 .cart-item-name { font-weight: 700; overflow-wrap: anywhere; }
+.cart-for { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 11.5px; color: var(--fg3); font-weight: 600; }
+.cart-for select { width: auto; flex: 1; min-width: 0; max-width: 100%; font-size: 12px; padding: 4px 8px; min-height: 30px; border-radius: 8px; }
+.bill-payer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; padding: 7px 10px; border-radius: 10px; background: var(--surface2); font-size: 12px; }
+.bill-payer > span { font-weight: 700; color: var(--fg2); }
+.bill-payer label { display: flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 500; }
+.bill-payer input { width: auto; min-height: 0; margin: 0; }
 .cart-item-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .qty-stepper { display: flex; align-items: center; gap: 4px; background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 3px; }
 .qty-btn { width: 36px; height: 36px; border-radius: 8px; border: none; background: var(--surface); box-shadow: var(--shadow); }
@@ -706,6 +723,20 @@ body.on-pos .sale-bar { display: flex; }
 #rpt-output-body tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface2, var(--surface)) 55%, transparent); }
 #rpt-output-body tfoot td { font-weight: 800; border-top: 2px solid var(--border); background: var(--surface2, var(--surface)); }
 /* ID SCAN */
+/* customer form: Individual / Company */
+.nc-type-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 2px 0 16px; }
+.nc-seg { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left;
+  padding: 12px 14px; border: 1.5px solid var(--border); border-radius: 14px; background: var(--surface); cursor: pointer; font: inherit; color: var(--fg); transition: border-color .15s, background .15s; }
+.nc-seg span { grid-row: 1 / 3; font-size: 22px; }
+.nc-seg b { font-size: 14px; }
+.nc-seg small { font-size: 11px; color: var(--fg3); }
+.nc-seg:hover { border-color: var(--ac, #2563eb); }
+.nc-seg.on { border-color: var(--ac, #2563eb); background: color-mix(in srgb, var(--ac, #2563eb) 8%, var(--surface)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac, #2563eb) 14%, transparent); }
+.nc-type-seg.locked .nc-seg:not(.on) { opacity: .45; pointer-events: none; }
+.fg.nc-sec { display: block; }
+.nc-sec { font-size: 12px; font-weight: 800; color: var(--fg); text-transform: uppercase; letter-spacing: .05em; padding-top: 6px; border-top: 1px solid var(--border); }
+.nc-sec small { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--fg3); }
+#new-customer-modal[data-t="company"] .nc-ind, #new-customer-modal[data-t="individual"] .nc-co { display: none; }
 .idscan-box { padding: 10px 12px; border: 1px dashed var(--border); border-radius: 12px; background: var(--surface2, var(--surface)); }
 .idscan-status { font-size: 12px; line-height: 1.45; color: var(--fg2); min-height: 0; }
 .idscan-status:not(:empty) { margin-top: 8px; }
@@ -1137,6 +1168,11 @@ function doLogout() {
                 <div class="cb-f full"><label>Company <small>(optional — type to search)</small></label><input id="pos-ccompany" placeholder="Search or type a company name" autocomplete="off" oninput="cbInput('pos','company')" onfocus="cbFocus('pos','company')" onkeydown="cbKey(event,'pos','company')"></div>
               </div>
               <div class="cb-status" id="pos-cb-status"></div>
+              <div class="bill-payer" id="bill-payer" style="display:none;">
+                <span>Who pays?</span>
+                <label><input type="radio" name="bill-payer" value="company" checked onchange="billPayerChanged()"> <b id="bill-payer-co">Company</b></label>
+                <label><input type="radio" name="bill-payer" value="person" onchange="billPayerChanged()"> <b id="bill-payer-p">Employee personally</b></label>
+              </div>
               <div class="cust-dropdown" id="cust-dd"></div>
             </div>
           </div>
@@ -1333,10 +1369,10 @@ function doLogout() {
           <div><div style="font-size:22px;font-weight:800;color:var(--fg);" id="cstat-individual">0</div><div style="font-size:11px;color:var(--fg3);">Individuals</div></div>
         </div>
         <div class="card" style="padding:16px 18px;display:flex;align-items:center;gap:14px;">
-          <div style="width:42px;height:42px;border-radius:10px;background:#fff4e6;display:flex;align-items:center;justify-content:center;">
-            <svg width="20" height="20" fill="none" stroke="#f59e0b" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+          <div style="width:42px;height:42px;border-radius:10px;background:#e8f7ee;display:flex;align-items:center;justify-content:center;">
+            <svg width="20" height="20" fill="none" stroke="#16a34a" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/></svg>
           </div>
-          <div><div style="font-size:22px;font-weight:800;color:var(--fg);" id="cstat-freelancer">0</div><div style="font-size:11px;color:var(--fg3);">Freelancers</div></div>
+          <div><div style="font-size:22px;font-weight:800;color:var(--fg);" id="cstat-staff">0</div><div style="font-size:11px;color:var(--fg3);">Company employees</div></div>
         </div>
       </div>
 
@@ -1358,11 +1394,16 @@ function doLogout() {
               <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
               Individual
             </button>
-            <button class="cust-tab-btn" data-cat="freelancer" onclick="setCustTab('freelancer',this)">
-              <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-              Freelancer
-            </button>
           </div>
+          <select id="cust-co-filter" onchange="filterCustomersPage()" style="width:auto;font-size:12px;padding:6px 10px;" title="Company">
+            <option value="">All companies</option>
+          </select>
+          <select id="cust-status" onchange="filterCustomersPage()" style="width:auto;font-size:12px;padding:6px 10px;" title="Status">
+            <option value="active">Active</option><option value="inactive">Inactive</option><option value="all">Active + inactive</option>
+          </select>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--fg2);cursor:pointer;" title="Show employees under their company">
+            <input type="checkbox" id="cust-group" checked onchange="filterCustomersPage()" style="width:auto;"> Group staff under company
+          </label>
         </div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-secondary btn-sm" id="cust-view-toggle" onclick="toggleCustView()" title="Toggle view">
@@ -1378,7 +1419,7 @@ function doLogout() {
         <div class="card">
           <div class="tw">
             <table>
-              <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Mobile</th><th>Emirate</th><th>TRN</th><th>Actions</th></tr></thead>
+              <thead><tr><th>Code</th><th>Name</th><th>Type</th><th>Company / employees</th><th>Mobile</th><th>Emirate</th><th>TRN</th><th>Actions</th></tr></thead>
               <tbody id="cust-list-tbody"></tbody>
             </table>
           </div>
@@ -2622,6 +2663,7 @@ function doLogout() {
             <option>Passport Copy</option>
             <option>Visa Copy</option>
             <option>Trade Licence</option>
+            <option>Establishment Card</option>
             <option>Labour Card</option>
             <option>Other</option>
           </select>
@@ -2719,29 +2761,51 @@ function doLogout() {
         <input type="file" id="nc-photo-file" accept="image/*" hidden onchange="pickCustPhoto(this)">
         <input type="file" id="nc-photo-cam" accept="image/*" capture="user" hidden onchange="pickCustPhoto(this)">
       </div>
+      <div class="nc-type-seg" role="radiogroup" aria-label="Customer type">
+        <button type="button" class="nc-seg on" data-t="individual" onclick="ncSetType('individual')"><span>👤</span><b>Individual</b><small>A person — with or without a company</small></button>
+        <button type="button" class="nc-seg" data-t="company" onclick="ncSetType('company')"><span>🏢</span><b>Company</b><small>A business that has employees</small></button>
+        <input type="hidden" id="nc-type" value="individual">
+      </div>
       <div class="form-grid">
-        <div class="fg" id="nc-parent-wrap"><label>Employer company <small>(if staff of a company)</small></label><select id="nc-parent"></select></div>
-        <div class="fg"><label>Customer Type</label><select id="nc-type" onchange="ncParentShow()"><option value="individual">👤 Individual</option><option value="company">🏢 Company</option><option value="freelancer">⭐ Freelancer</option></select></div>
+        <div class="fg"><label id="nc-name-lbl">Full Name *</label><input id="nc-name" placeholder="e.g. Mohammed Al Ali"></div>
         <div class="fg"><label>Customer Code</label><input id="nc-code" value="C-0007" readonly style="background:var(--surface2);"></div>
-        <div class="fg"><label>Full Name *</label><input id="nc-name" placeholder="e.g. Mohammed Al Ali"></div>
-        <div class="fg"><label>Mobile / WhatsApp</label><input id="nc-phone" placeholder="+971 5X XXX XXXX" type="tel"></div>
+        <div class="fg nc-ind" id="nc-parent-wrap"><label>Employer company <small>(if staff of a company)</small></label><select id="nc-parent" onchange="ncParentShow()"></select></div>
+        <div class="fg nc-ind" id="nc-desig-wrap"><label>Designation</label><input id="nc-designation" placeholder="e.g. Driver, Accountant" maxlength="100"></div>
+        <div class="fg"><label id="nc-phone-lbl">Mobile / WhatsApp</label><input id="nc-phone" placeholder="+971 5X XXX XXXX" type="tel"></div>
         <div class="fg"><label>Email</label><input id="nc-email" type="email" placeholder="optional"></div>
         <div class="fg"><label>Emirate</label><select id="nc-emirate"><option>Sharjah</option><option>Dubai</option><option>Abu Dhabi</option><option>Ajman</option><option>RAK</option><option>Fujairah</option><option>UAQ</option></select></div>
-        <div class="fg full idscan-box">
+        <div class="fg nc-ind"><label>Nationality</label><input id="nc-nationality" placeholder="optional"></div>
+        <div class="fg nc-ind"><label>Date of birth</label><input id="nc-dob" type="date"></div>
+        <div class="fg nc-ind"><label>Gender</label><select id="nc-gender"><option value="">—</option><option value="male">Male</option><option value="female">Female</option></select></div>
+
+        <div class="fg full nc-ind nc-sec">Identity documents <small>— each expiry is tracked in Renewals</small></div>
+        <div class="fg full idscan-box nc-ind">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('nc-id-file').click()">
               <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
               Scan ID (picture)</button>
-            <span style="font-size:11.5px;color:var(--fg3);">Reads the ID number and expiry from a photo of the ID. You can also type them below.</span>
+            <span style="font-size:11.5px;color:var(--fg3);">Reads the number and expiry from a photo of an Emirates ID, passport or visa and fills the right boxes.</span>
           </div>
           <div id="nc-scan-status" class="idscan-status"></div>
           <input type="file" id="nc-id-file" accept="image/*" multiple hidden onchange="scanCustomerId(this)">
         </div>
-        <div class="fg"><label>Nationality</label><input id="nc-nationality" placeholder="optional"></div>
-        <div class="fg"><label>ID Type</label><select id="nc-idtype"><option value="emirates_id">Emirates ID</option><option value="passport">Passport</option><option value="visa">Visa</option><option value="other">Other</option></select></div>
-        <div class="fg"><label>ID Number</label><input id="nc-idnum" placeholder="e.g. 784-1990-1234567-1" oninput="this.dataset.auto=''"></div>
-        <div class="fg"><label>ID Expiry Date</label><input id="nc-idexp" type="date" oninput="this.dataset.auto=''"></div>
-        <div class="fg"><label>TRN (if company)</label><input id="nc-trn" placeholder="15-digit UAE TRN"></div>
+        <div class="fg nc-ind"><label>Emirates ID number</label><input id="nc-eid" placeholder="784-1990-1234567-1" maxlength="60" oninput="this.dataset.auto=''"></div>
+        <div class="fg nc-ind"><label>Emirates ID expiry</label><input id="nc-eidexp" type="date" oninput="this.dataset.auto=''"></div>
+        <div class="fg nc-ind"><label>Passport number</label><input id="nc-pp" placeholder="e.g. N1234567" maxlength="60" oninput="this.dataset.auto=''"></div>
+        <div class="fg nc-ind"><label>Passport expiry</label><input id="nc-ppexp" type="date" oninput="this.dataset.auto=''"></div>
+        <div class="fg nc-ind"><label>Visa file no / UID</label><input id="nc-visa" placeholder="e.g. 201/2024/1234567" maxlength="60" oninput="this.dataset.auto=''"></div>
+        <div class="fg nc-ind"><label>Visa expiry</label><input id="nc-visaexp" type="date" oninput="this.dataset.auto=''"></div>
+
+        <div class="fg nc-co"><label>TRN</label><input id="nc-trn" placeholder="15-digit UAE TRN" maxlength="15"></div>
+        <div class="fg nc-co"><label>Office address</label><input id="nc-address" placeholder="Building, street, area" maxlength="300"></div>
+        <div class="fg full nc-co nc-sec">Licences <small>— each expiry is tracked in Renewals</small></div>
+        <div class="fg nc-co"><label>Trade licence number</label><input id="nc-tl" maxlength="60"></div>
+        <div class="fg nc-co"><label>Trade licence expiry</label><input id="nc-tlexp" type="date"></div>
+        <div class="fg nc-co"><label>Establishment card number</label><input id="nc-est" maxlength="60"></div>
+        <div class="fg nc-co"><label>Establishment card expiry</label><input id="nc-estexp" type="date"></div>
+        <div class="fg full nc-co nc-sec">Contact person</div>
+        <div class="fg nc-co"><label>Name <small>(PRO / HR)</small></label><input id="nc-contact" maxlength="150"></div>
+        <div class="fg nc-co"><label>Mobile</label><input id="nc-contactph" type="tel" placeholder="+971 5X XXX XXXX" maxlength="30"></div>
         <div class="fg full"><label>Notes</label><input id="nc-notes" placeholder="Any customer notes…"></div>
       </div>
       <div style="margin-top:10px;padding:8px 12px;background:var(--surface2);border-radius:var(--radius-sm);font-size:11px;color:var(--fg3);">
@@ -2750,6 +2814,7 @@ function doLogout() {
     </div>
     <div class="modal-footer">
       <button class="btn btn-secondary" onclick="closeModal('new-customer-modal')">Cancel</button>
+      <button class="btn btn-secondary" id="nc-save-more" style="display:none" onclick="saveNewCustomer({ more: true })">Save &amp; add another</button>
       <button class="btn btn-primary" id="nc-save-btn" onclick="saveNewCustomer()">Save Customer</button>
     </div>
   </div>
@@ -2768,7 +2833,13 @@ function doLogout() {
           </select>
         </div>
         <div class="fg"><label>Customer * <a href="#" onclick="openNewCustForApp();return false" style="float:right;font-weight:700;color:var(--accent);text-decoration:none">+ Add new</a></label>
-          <select id="na-customer"><option value="">— Select Customer —</option></select>
+          <select id="na-customer" onchange="naCustomerChanged()"><option value="">— Select Customer —</option></select>
+        </div>
+        <div class="fg" id="na-ben-wrap" style="display:none;"><label>For employee <small>(beneficiary)</small></label>
+          <select id="na-ben"></select>
+        </div>
+        <div class="fg" id="na-payer-wrap" style="display:none;"><label>Who pays</label>
+          <select id="na-payer"><option value="company">The company</option><option value="person">The employee personally</option></select>
         </div>
         <div class="fg"><label>Priority</label>
           <select id="na-priority">
@@ -3428,7 +3499,9 @@ function renderCart() {
             onchange="setCartPrice(${c.id},this.value)" oninput="setCartPrice(${c.id},this.value)">
         </div>
       </div>
+      ${cartForHtml(c)}
     </div>`).join('');
+  _cartForKey = cartForKey()
 
   recalcCart();
 }
@@ -3501,6 +3574,48 @@ function addCustomItem() {
   showToast('Custom item added')
 }
 
+// Billing with a company: each line says which employee it is for (beneficiary). '' = the person in the customer box
+// (or the company itself when there is none), 'co' = the company itself, a number = that employee.
+let _cartForKey = ''
+const cartForKey = () => [CB.pos.companyId || '', cbVal('pos', 'name').toLowerCase()].join('|')
+function cartForHtml(c) {
+  const coId = CB.pos.companyId
+  if (!coId) return ''
+  const staff = (CUSTOMERS || []).filter(x => x.parent_id === coId && custActive(x) && x.id !== CB.pos.custId).sort((a, b) => String(a.name).localeCompare(b.name))
+  const who = cbVal('pos', 'name')
+  if (!staff.length && !who) return ''
+  const v = c.ben == null ? '' : String(c.ben)
+  return `<div class="cart-for"><span>For:</span><select onchange="setCartFor(${c.id},this.value)" aria-label="Employee this service is for">
+    <option value="" ${v === '' ? 'selected' : ''}>${who ? dEsc(who) : 'Company itself'}</option>
+    ${who ? `<option value="co" ${v === 'co' ? 'selected' : ''}>Company itself</option>` : ''}
+    ${staff.map(s => `<option value="${s.id}" ${v === String(s.id) ? 'selected' : ''}>${dEsc(s.name)}${s.designation ? ' — ' + dEsc(s.designation) : ''}</option>`).join('')}
+  </select></div>`
+}
+function setCartFor(id, v) { const item = cart.find(c => c.id === id); if (item) item.ben = v === '' ? null : v }
+// the customer box changed: redraw the "For:" pickers and the "Who pays?" choice when needed
+function billRefsChanged() {
+  const co = CB.pos.companyId || cbVal('pos', 'company'), who = cbVal('pos', 'name') || cbVal('pos', 'phone')
+  const box = document.getElementById('bill-payer')
+  if (box) {
+    const show = !!(co && who)
+    box.style.display = show ? '' : 'none'
+    if (!show) { const r = box.querySelector('input[value="company"]'); if (r) r.checked = true }
+    const a = document.getElementById('bill-payer-co'), b = document.getElementById('bill-payer-p')
+    if (a) a.textContent = cbVal('pos', 'company') || 'Company'
+    if (b) b.textContent = (cbVal('pos', 'name') || 'Employee') + ' personally'
+  }
+  if (cartForKey() !== _cartForKey && cart.length) {
+    if (!CB.pos.companyId) cart.forEach(c => { c.ben = null })
+    renderCart()
+  }
+}
+function billPayer() {
+  const r = document.querySelector('input[name="bill-payer"]:checked')
+  const box = document.getElementById('bill-payer')
+  return box && box.style.display !== 'none' && r ? r.value : 'company'
+}
+function billPayerChanged() { payCreditLabel(!!cbVal('pos', 'company') && billPayer() === 'company') }
+
 function setCartPrice(id, val) {
   const item = cart.find(c => c.id === id)
   if (!item) return
@@ -3563,6 +3678,29 @@ async function postInvoice() {
   })
   const custId = cb.custId
   const _cu = { trn: cb.trn, phone: cb.phone }
+  // the three references: Customer (account) = the company, or the person; Invoice To = who pays; Beneficiary per line
+  const payer = cb.companyId && custId && billPayer() === 'person' ? 'person' : 'company'
+  const accountId = cb.companyId || custId || null
+  const invoiceToId = payer === 'person' ? custId : accountId
+  const benOf = c => {
+    if (!cb.companyId) return custId || null
+    if (c.ben === 'co') return cb.companyId
+    if (c.ben) return parseInt(c.ben)
+    return custId || cb.companyId
+  }
+  const benName = id => { const x = (CUSTOMERS || []).find(y => y.id === id); return x ? x.name : '' }
+  { // tag each line with its beneficiary (same order as cartLines was built)
+    let k = 0
+    cart.forEach(c => {
+      const g = Math.min(Math.max(c.gov || 0, 0), c.price), svc = c.price - g, b = benOf(c)
+      const n = (svc > 0 || g === 0 ? 1 : 0) + (g > 0 ? 1 : 0)
+      for (let j = 0; j < n; j++, k++) { cartLines[k].beneficiary_id = b; cartLines[k].beneficiary_name = benName(b) || null; docLines[k].ben = b; docLines[k].ben_name = benName(b) }
+    })
+    // printed invoice: name the employee under each line when the bill covers others than the person on it
+    const people = new Set(docLines.map(l => l.ben))
+    if (cb.companyId && (people.size > 1 || docLines.some(l => l.ben && l.ben !== custId && l.ben !== cb.companyId)))
+      docLines.forEach(l => { if (l.ben && l.ben !== cb.companyId && l.ben_name) l.description += ' — for ' + l.ben_name })
+  }
 
   // Save first: the server assigns the invoice number, so what is printed is what is stored
   _postingInv = true
@@ -3577,6 +3715,8 @@ async function postInvoice() {
         customer_trn: cb.trn || null,
         bill_company_id: cb.companyId,
         company_name: cb.company || null,
+        account_id: accountId,
+        invoice_to_id: invoiceToId,
         issue_date: today,
         supply_date: today,
         subtotal: afterDisc,
@@ -3612,6 +3752,7 @@ async function postInvoice() {
   showToast('Invoice ' + invNum + ' posted — AED ' + total.toFixed(2));
   clearCart();
   cbReset('pos');                          // the next bill starts as walk-in
+  { const r = document.querySelector('input[name="bill-payer"][value="company"]'); if (r) r.checked = true }
   markQuotationInvoiced(saved.id);
   loadDashboardStats();
   refreshSales();
@@ -3969,7 +4110,8 @@ async function saveUpdateApp() {
 // --- CUSTOMER SAVE ---
 let _qtAfterNewCust = false
 let _savingCust = false
-async function saveNewCustomer() {
+let _ncEmployer = null      // "Add employee" mode: the company the new person is added under
+async function saveNewCustomer(opts) {
   if (_savingCust) return
   const name = document.getElementById('nc-name').value.trim();
   if (!name) { showToast('Enter customer name', 'error'); document.getElementById('nc-name').focus(); return; }
@@ -3981,15 +4123,20 @@ async function saveNewCustomer() {
     email: document.getElementById('nc-email').value.trim() || null,
     emirate: document.getElementById('nc-emirate').value,
     customer_type: document.getElementById('nc-type').value,
-    trn: document.getElementById('nc-trn').value.trim() || null,
     notes: document.getElementById('nc-notes').value.trim() || null,
-    nationality: document.getElementById('nc-nationality').value.trim() || null,
-    id_type: document.getElementById('nc-idtype').value,
-    id_number: document.getElementById('nc-idnum').value.trim() || null,
-    id_expiry: document.getElementById('nc-idexp').value || null,
     user_id: _SESSION.uid || null,
   };
-  { const pe = document.getElementById('nc-parent'); data.parent_id = data.customer_type === 'company' || !pe ? null : (parseInt(pe.value) || null) }
+  const v = id => { const el = document.getElementById(id); return el ? (el.value.trim() || null) : null }
+  if (data.customer_type === 'company') Object.assign(data, {
+    trn: v('nc-trn'), address: v('nc-address'), trade_license_no: v('nc-tl'), trade_license_expiry: v('nc-tlexp'),
+    est_card_no: v('nc-est'), est_card_expiry: v('nc-estexp'), contact_person: v('nc-contact'), contact_phone: v('nc-contactph'), parent_id: null,
+  })
+  else Object.assign(data, {
+    nationality: v('nc-nationality'), dob: v('nc-dob'), gender: v('nc-gender'), designation: v('nc-designation'),
+    eid_number: v('nc-eid'), eid_expiry: v('nc-eidexp'), passport_number: v('nc-pp'), passport_expiry: v('nc-ppexp'),
+    visa_number: v('nc-visa'), visa_expiry: v('nc-visaexp'), parent_id: parseInt(v('nc-parent')) || null,
+  })
+  const more = !!(opts && opts.more), preset = _ncEmployer
   _savingCust = true
   try {
     if (_custEditId) {
@@ -4010,39 +4157,112 @@ async function saveNewCustomer() {
     await applyCustPhoto(saved.id)
     renderCustomersPage(CUSTOMERS);
     renderCustDropdown(CUSTOMERS);
+    if (more) {                // keep the form open for the next employee of the same company
+      clearCustForm(); ncSetType('individual', true)
+      if (preset) { ncFillParents(preset, null); _ncEmployer = preset; document.getElementById('nc-save-more').style.display = '' }
+      showToast('Saved — ' + name + '. Add the next one.')
+      document.getElementById('nc-name').focus()
+      if (window.Companies) Companies.reloadIfOpen()
+      return
+    }
     closeModal('new-customer-modal');
     showToast('Customer saved — ' + name);
+    const plainNew = !pickForQt && !pickForApp && !_cbAfterNew
     if (pickForQt) pickCustomerForQt(saved.id)
     if (pickForApp) { populateAppCustomerDropdown(); document.getElementById('na-customer').value = String(saved.id) }
     if (_cbAfterNew) { cbSet(_cbAfterNew, { name: saved.name, phone: saved.phone || '', custId: saved.id }); _cbAfterNew = null }
     clearCustForm()
     if (window.Companies) Companies.reloadIfOpen()
+    if (plainNew && saved.customer_type === 'company' && window.Companies) { try { Companies.afterCompanySaved(saved) } catch (_) {} }
   } catch(e) {
     let msg = e.message; try { msg = JSON.parse(msg).error || msg } catch(_) {}
     showToast('Could not save customer: ' + msg, 'error');
   } finally { _savingCust = false }
 }
 
+const NC_FIELDS = ['nc-name','nc-phone','nc-email','nc-trn','nc-notes','nc-nationality','nc-dob','nc-gender','nc-designation','nc-eid','nc-eidexp','nc-pp','nc-ppexp',
+  'nc-visa','nc-visaexp','nc-address','nc-tl','nc-tlexp','nc-est','nc-estexp','nc-contact','nc-contactph']
 function clearCustForm() {
   if (typeof initCustPhoto === 'function') initCustPhoto(null)
-  ;['nc-name','nc-phone','nc-email','nc-trn','nc-notes','nc-nationality','nc-idnum','nc-idexp'].forEach(id => { const el = document.getElementById(id); el.value = ''; el.dataset.auto = '' })
+  NC_FIELDS.forEach(id => { const el = document.getElementById(id); if (el) { el.value = ''; el.dataset.auto = '' } })
   document.getElementById('nc-scan-status').innerHTML = ''
-  document.getElementById('nc-type').value = 'individual'
-  document.getElementById('nc-idtype').value = 'emirates_id'
+  ncSetType('individual')
+}
+// Individual / Company: switches which fields the form shows. lock = the type cannot be changed (adding an employee)
+function ncSetType(t, lock) {
+  t = t === 'company' ? 'company' : 'individual'
+  document.getElementById('nc-type').value = t
+  const m = document.getElementById('new-customer-modal'); if (m) m.dataset.t = t
+  document.querySelectorAll('#new-customer-modal .nc-seg').forEach(b => b.classList.toggle('on', b.dataset.t === t))
+  const seg = document.querySelector('#new-customer-modal .nc-type-seg'); if (seg) seg.classList.toggle('locked', !!lock)
+  const co = t === 'company'
+  document.getElementById('nc-name-lbl').textContent = co ? 'Company Name *' : 'Full Name *'
+  document.getElementById('nc-name').placeholder = co ? 'e.g. Al Noor Trading LLC' : 'e.g. Mohammed Al Ali'
+  document.getElementById('nc-phone-lbl').textContent = co ? 'Company phone' : 'Mobile / WhatsApp'
+  ncParentShow()
+}
+// "Add employee": the customer form for a new person under a company, with "Save & add another"
+function newEmployee(companyId) {
+  _custEditId = null
+  openModal('new-customer-modal')
+  ncSetType('individual', true)
+  ncFillParents(companyId, null)
+  _ncEmployer = companyId
+  const co = (CUSTOMERS || []).find(c => c.id === companyId)
+  document.getElementById('nc-title').textContent = 'New employee' + (co ? ' — ' + co.name : '')
+  document.getElementById('nc-save-btn').textContent = 'Save employee'
+  document.getElementById('nc-save-more').style.display = ''
+  setTimeout(() => document.getElementById('nc-name').focus(), 50)
 }
 
 function populateAppCustomerDropdown() {
   const sel = document.getElementById('na-customer');
   if (!sel || !CUSTOMERS) return;
+  const cur = sel.value
+  const act = CUSTOMERS.filter(custActive)
+  const cos = act.filter(c => c.customer_type === 'company'), ppl = act.filter(c => c.customer_type !== 'company')
+  const opt = c => `<option value="${c.id}">${dEsc(c.name)}${c.parent_id ? ' — 🏢 ' + dEsc(custEmployer(c)) : ''}</option>`
   sel.innerHTML = '<option value="">— Select Customer —</option>' +
-    CUSTOMERS.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+    (cos.length ? `<optgroup label="Companies">${cos.map(opt).join('')}</optgroup>` : '') + `<optgroup label="Individuals">${ppl.map(opt).join('')}</optgroup>`
+  sel.value = cur
+  naCustomerChanged()
+}
+// New application: a company as customer → choose which employee it is for; a staff member → who pays
+function naCustomerChanged() {
+  const c = (CUSTOMERS || []).find(x => String(x.id) === (document.getElementById('na-customer') || {}).value)
+  const bw = document.getElementById('na-ben-wrap'), pw = document.getElementById('na-payer-wrap')
+  if (!bw || !pw) return
+  const isCo = c && c.customer_type === 'company'
+  bw.style.display = isCo ? '' : 'none'
+  pw.style.display = c && !isCo && c.parent_id ? '' : 'none'
+  if (isCo) {
+    const staff = CUSTOMERS.filter(x => x.parent_id === c.id && custActive(x)).sort((a, b) => String(a.name).localeCompare(b.name))
+    document.getElementById('na-ben').innerHTML = '<option value="">— The company itself —</option>' + staff.map(s => `<option value="${s.id}">${dEsc(s.name)}${s.designation ? ' — ' + dEsc(s.designation) : ''}</option>`).join('')
+  }
+  document.getElementById('na-payer').value = 'company'
+}
+// Company page → "New application": the form with the company chosen
+function openNewAppFor(customerId) {
+  if (typeof populateAssignedSelects === 'function') populateAssignedSelects()
+  populateAppCustomerDropdown()
+  document.getElementById('na-customer').value = String(customerId)
+  naCustomerChanged()
+  openModal('new-app-modal')
 }
 
+// Customer, Beneficiary and Invoice To of a new application
+function naRefs(custId) {
+  const c = (CUSTOMERS || []).find(x => String(x.id) === String(custId))
+  if (!c) return {}
+  if (c.customer_type === 'company') { const b = parseInt(document.getElementById('na-ben').value) || c.id; return { beneficiary_id: b, invoice_to_id: c.id } }
+  const pays = c.parent_id && document.getElementById('na-payer').value === 'company' ? c.parent_id : c.id
+  return { beneficiary_id: c.id, invoice_to_id: pays }
+}
 async function createApplication() {
   const type     = document.getElementById('na-type').value;
   const custSel  = document.getElementById('na-customer');
   const custId   = custSel.value || null;
-  const custName = custId ? custSel.options[custSel.selectedIndex].text : 'Walk-in';
+  const custName = custId ? (((CUSTOMERS || []).find(c => String(c.id) === String(custId)) || {}).name || custSel.options[custSel.selectedIndex].text) : 'Walk-in';
   const fee      = document.getElementById('na-fee').value || '0';
   const govFee   = document.getElementById('na-govfee').value || '0';
   const expected = document.getElementById('na-expected').value;
@@ -4058,6 +4278,7 @@ async function createApplication() {
       body: JSON.stringify({
         customer_id:   custId ? parseInt(custId) : null,
         customer_name: custName,
+        ...naRefs(custId),
         service_type:  type,
         service_fee:   parseFloat(fee)||0,
         govt_fee:      parseFloat(govFee)||0,
@@ -4116,7 +4337,7 @@ function saveDraft() {
 }
 
 // --- NAVIGATION ---
-function nav(id, btn) {
+function nav(id, btn, opts) {
   if (typeof canPage === 'function' && !canPage(id)) { showToast('You do not have access to that page', 'error'); return }
   // Hide any open full-page sub-panels
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -4137,7 +4358,7 @@ function nav(id, btn) {
   if (id === 'settings')   { loadSettings(); loadEInvSettings(); if (typeof settingsFirstTab === 'function') settingsFirstTab(); }
   if (id === 'accounting')   loadAccounting();
   if (id === 'expenses')     loadExpenses();
-  if (id === 'companies')    { if (window.Companies) Companies.load() }
+  if (id === 'companies')    { if (window.Companies && !(opts && opts.keep)) Companies.load() }
   if (id === 'applications') loadApplications();
   if (id === 'services')     loadServicesPage();
   if (id === 'quotations')   loadQuotations();
@@ -4183,8 +4404,11 @@ function openModal(id) {
     const code = document.getElementById('nc-code')
     if (code) code.value = 'C-' + String(((typeof CUSTOMERS !== 'undefined' && CUSTOMERS.length) ? Math.max(...CUSTOMERS.map(c => c.id || 0)) : 0) + 1).padStart(4, '0')
     document.getElementById('nc-title').textContent = 'New Customer'
+    if (typeof clearCustForm === 'function') clearCustForm()
     if (typeof ncFillParents === 'function') ncFillParents('')
     document.getElementById('nc-save-btn').textContent = 'Save Customer'
+    _ncEmployer = null
+    const more = document.getElementById('nc-save-more'); if (more) more.style.display = 'none'
     if (typeof initCustPhoto === 'function') initCustPhoto(null)
   }
   const ov = document.getElementById(id);
@@ -4194,6 +4418,7 @@ function openModal(id) {
 function closeModal(id) {
   if (id === 'new-customer-modal') {
     _custEditId = null
+    _ncEmployer = null
     _qtAfterNewCust = false
     setTimeout(() => { _cbAfterNew = null }, 0)
     if (_appAfterNewCust) { _appAfterNewCust = false; document.getElementById('new-app-modal').hidden = false }
@@ -4507,7 +4732,7 @@ async function openCustPickerForQt() {
 }
 function renderQtCustPicker() {
   const q = (document.getElementById('qt-cust-search').value || '').toLowerCase().trim()
-  const rows = CUSTOMERS.filter(c => !q || ((c.name || '') + ' ' + (c.phone || '') + ' ' + (c.email || '')).toLowerCase().includes(q))
+  const rows = CUSTOMERS.filter(c => custActive(c) && (!q || ((c.name || '') + ' ' + (c.phone || '') + ' ' + (c.email || '')).toLowerCase().includes(q)))
   document.getElementById('qt-cust-list').innerHTML = rows.length ? rows.map(c => `
     <div onclick="pickCustomerForQt(${c.id})" style="cursor:pointer;padding:12px;border-radius:10px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--border);min-height:52px;" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''">
       <div style="width:36px;height:36px;border-radius:50%;background:var(--accent-light);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;flex-shrink:0;">${dEsc((c.name || '?').split(' ').slice(0,2).map(w => w[0] || '').join('').toUpperCase())}</div>
@@ -4621,8 +4846,8 @@ function renderQtLines() {
   tbody.innerHTML = _qtLines.map((l,i) => {
     const amt = (l.quantity * l.unit_price).toFixed(2)
     return `<tr>
-      <td><input value="${l.description}" placeholder="Description" style="width:100%;padding:5px 8px;border:1.5px solid var(--border);border-radius:6px;font-size:12px;background:var(--surface);color:var(--fg);"
-        oninput="_qtLines[${i}].description=this.value"></td>
+      <td><input value="${dEsc(l.description)}" placeholder="Description" style="width:100%;padding:5px 8px;border:1.5px solid var(--border);border-radius:6px;font-size:12px;background:var(--surface);color:var(--fg);"
+        oninput="_qtLines[${i}].description=this.value">${qtForHtml(l, i)}</td>
       <td><select style="padding:5px 7px;border:1.5px solid var(--border);border-radius:6px;font-size:12px;background:var(--surface);color:var(--fg);"
         onchange="_qtLines[${i}].vat_category=this.value;recalcQt()">
         <option value="S"${l.vat_category==='S'?' selected':''}>S 5%</option>
@@ -4639,6 +4864,30 @@ function renderQtLines() {
     </tr>`
   }).join('')
 }
+
+// Quotation with a company: each line can name the employee it is for ('' = the person in the box, or the company itself)
+let _qtForKey = ''
+const qtForKey = () => [CB.qtf.companyId || '', cbVal('qtf', 'name').toLowerCase()].join('|')
+function qtForHtml(l, i) {
+  const coId = CB.qtf.companyId
+  if (!coId) return ''
+  const staff = (CUSTOMERS || []).filter(x => x.parent_id === coId && custActive(x) && x.id !== CB.qtf.custId).sort((a, b) => String(a.name).localeCompare(b.name))
+  const who = cbVal('qtf', 'name')
+  if (!staff.length && !who) return ''
+  const v = l.ben == null ? '' : String(l.ben)
+  return `<div class="cart-for" style="margin-top:4px;"><span>For:</span><select onchange="_qtLines[${i}].ben=this.value||null">
+    <option value="" ${v === '' ? 'selected' : ''}>${who ? dEsc(who) : 'Company itself'}</option>
+    ${who ? `<option value="co" ${v === 'co' ? 'selected' : ''}>Company itself</option>` : ''}
+    ${staff.map(s => `<option value="${s.id}" ${v === String(s.id) ? 'selected' : ''}>${dEsc(s.name)}</option>`).join('')}</select></div>`
+}
+function qtRefsChanged() {
+  if (qtForKey() === _qtForKey) return
+  _qtForKey = qtForKey()
+  if (!CB.qtf.companyId) _qtLines.forEach(l => { l.ben = null })
+  renderQtLines()
+}
+// a saved beneficiary id → the picker value, given who is in the customer box
+function benToPick(id, personId, coId) { return !id || id === personId ? null : id === coId ? 'co' : id }
 
 function updateQtAmt(i) {
   const l = _qtLines[i]
@@ -4683,7 +4932,10 @@ async function saveQuotation(status, thenSend) {
     notes:        document.getElementById('qtf-notes').value.trim(),
     discount_amt: parseFloat(document.getElementById('qtf-discount').value)||0,
     terms_text:   getSelectedTermsText(),
-    lines:        _qtLines,
+    customer_id:  cb.companyId || cb.custId || null,
+    invoice_to_id: cb.companyId || cb.custId || null,
+    lines:        _qtLines.map(({ ben, ...l }) => ({ ...l,
+      beneficiary_id: !cb.companyId ? (cb.custId || null) : ben === 'co' ? cb.companyId : ben ? parseInt(ben) : (cb.custId || cb.companyId) })),
     status:       id && _qtEditStatus ? _qtEditStatus : status,   // editing keeps the quotation's status
     created_by:   _SESSION.uid||null,
   }
@@ -4851,7 +5103,9 @@ async function openEditQuotation(id) {
   document.getElementById('qtf-valid').value = ymdOf(q.valid_until)
   document.getElementById('qtf-notes').value = q.notes || ''
   document.getElementById('qtf-discount').value = String(+q.discount_amt || 0)
-  _qtLines = (q.lines || []).map(l => ({ service_id: l.service_id || null, description: l.description || '', quantity: +l.quantity || 1, unit_price: +l.unit_price || 0, vat_category: l.vat_category || 'S' }))
+  _qtLines = (q.lines || []).map(l => ({ service_id: l.service_id || null, description: l.description || '', quantity: +l.quantity || 1, unit_price: +l.unit_price || 0, vat_category: l.vat_category || 'S',
+    ben: benToPick(l.beneficiary_id, known ? known.id : null, CB.qtf.companyId) }))
+  _qtForKey = qtForKey()
   renderQtLines(); recalcQt()
   await loadTplStore(); populateQtTermsDropdown()
   document.getElementById('qtf-terms-text').value = q.terms_text || ''
@@ -4970,7 +5224,9 @@ function buildQuotationDoc(q, set) {
   const fmtD = v => { const y = ymdOf(v); return y ? new Date(y + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—' }
   const vatLbl = { S: '5%', Z: '0%', E: 'Exempt', O: 'Govt fee' }
   const vatCol = cfg.qt_vatcol !== false
-  const lines = (q.lines || []).map((l, i) => `<tr><td class="n">${i + 1}</td><td>${e(l.description)}</td><td class="c">${+l.quantity % 1 ? (+l.quantity).toFixed(2) : +l.quantity}</td><td class="r">${aed(l.unit_price)}</td>${vatCol ? `<td class="c">${vatLbl[l.vat_category] || e(l.vat_category)}</td>` : ''}<td class="r"><b>${aed(l.line_amount)}</b></td></tr>`).join('')
+  const qPeople = new Set((q.lines || []).map(l => l.beneficiary_id || null))
+  const qTag = q.customer_id && (q.lines || []).some(l => l.beneficiary_id && l.beneficiary_id !== q.customer_id) && qPeople.size > 1
+  const lines = (q.lines || []).map((l, i) => `<tr><td class="n">${i + 1}</td><td>${e(l.description)}${qTag && l.beneficiary_name && l.beneficiary_id !== q.customer_id ? `<div style="font-size:11px;color:#6b7280;">for ${e(l.beneficiary_name)}</div>` : ''}</td><td class="c">${+l.quantity % 1 ? (+l.quantity).toFixed(2) : +l.quantity}</td><td class="r">${aed(l.unit_price)}</td>${vatCol ? `<td class="c">${vatLbl[l.vat_category] || e(l.vat_category)}</td>` : ''}<td class="r"><b>${aed(l.line_amount)}</b></td></tr>`).join('')
   const disc = +q.discount_amt || 0
   const foot = cfg.qt_footer || [CO.phone && 'Tel: ' + CO.phone, CO.email && 'Email: ' + CO.email, CO.trn && 'TRN: ' + CO.trn].filter(Boolean).join('  |  ')
   const toName = q.lead_name && q.lead_name !== q.lead_company ? q.lead_name : ''
@@ -5073,7 +5329,8 @@ function loadQuotationIntoPOS(q) {
       prev.price = +(prev.price + price).toFixed(2); prev.gov = price; return
     }
     const id = l.service_id && l.service_id > 0 && !cart.some(c => c.id === l.service_id) ? l.service_id : seq--
-    cart.push({ id, name: l.description, icon:'📋', price, gov: l.vat_category === 'S' ? 0 : price, qty, cat:'custom', service_id: l.service_id || null })
+    cart.push({ id, name: l.description, icon:'📋', price, gov: l.vat_category === 'S' ? 0 : price, qty, cat:'custom', service_id: l.service_id || null,
+      ben: benToPick(l.beneficiary_id, CB.pos.custId, CB.pos.companyId) })
   })
   // the quotation's discount (an amount) becomes the POS discount (a % of the service charges)
   const svcGross = cart.reduce((a, c) => a + (c.price - (c.gov || 0)) * c.qty, 0), qd = parseFloat(q.discount_amt) || 0
@@ -6026,8 +6283,16 @@ function invFromApi(inv) {
     method: inv.payment_method || 'cash', status: inv.status || 'posted', no_stamp: !!+inv.no_stamp,
     bill_note: inv.notes == null ? undefined : String(inv.notes),
     subtotal: +inv.subtotal || 0, discount: +inv.discount_amt || 0, vat: +inv.vat_amount || 0, total: +inv.total || 0,
-    lines: (inv.lines || []).map(l => ({ description: l.description, qty: +l.quantity, unit: +l.unit_price, net: +l.line_amount, vat: +l.vat_amount || 0 })),
+    lines: invLinesWithFor(inv),
   }
+}
+// saved lines; on a company bill that covers other employees, each line names the one it was for
+function invLinesWithFor(inv) {
+  const ls = inv.lines || [], co = inv.bill_company_id || null
+  const people = new Set(ls.map(l => l.beneficiary_id || null))
+  const tag = co && (people.size > 1 || ls.some(l => l.beneficiary_id && l.beneficiary_id !== inv.customer_id && l.beneficiary_id !== co))
+  return ls.map(l => ({ description: l.description + (tag && l.beneficiary_id && l.beneficiary_id !== co && l.beneficiary_name ? ' — for ' + l.beneficiary_name : ''),
+    qty: +l.quantity, unit: +l.unit_price, net: +l.line_amount, vat: +l.vat_amount || 0 }))
 }
 
 function buildInvoiceDoc(inv, set) {
@@ -6904,14 +7169,14 @@ async function deleteServicePermanent(id, name) {
 // Customer form → "Employer company": the companies saved for this business
 function ncFillParents(val, selfId) {
   const sel = document.getElementById('nc-parent'); if (!sel) return
-  const cos = (CUSTOMERS || []).filter(c => c.customer_type === 'company' && c.id !== selfId).sort((a, b) => String(a.name).localeCompare(b.name))
+  const cos = (CUSTOMERS || []).filter(c => c.customer_type === 'company' && c.id !== selfId && (c.is_active !== false || String(c.id) === String(val))).sort((a, b) => String(a.name).localeCompare(b.name))
   sel.innerHTML = '<option value="">— None (individual) —</option>' + cos.map(c => `<option value="${c.id}">${dEsc(c.name)}</option>`).join('')
   sel.value = val ? String(val) : ''
   ncParentShow()
 }
 function ncParentShow() {
-  const w = document.getElementById('nc-parent-wrap'), t = document.getElementById('nc-type')
-  if (w && t) w.style.display = t.value === 'company' ? 'none' : ''
+  const d = document.getElementById('nc-desig-wrap'), p = document.getElementById('nc-parent')
+  if (d && p) d.style.visibility = p.value ? '' : 'hidden'      // designation only matters for staff of a company
 }
 async function editCustomer(id) {
   if (!CUSTOMERS.length) { try { CUSTOMERS = await apiFetch(`/${CID}/customers`) } catch (_) {} }
@@ -6919,23 +7184,29 @@ async function editCustomer(id) {
   if (!c) return
   // Reuse the full customer form (same fields as "Add Customer") in edit mode
   _custEditId = id
-  const set = (el, v) => { document.getElementById(el).value = v ?? '' }
-  set('nc-type', c.customer_type || 'individual')
+  const set = (el, v) => { const e = document.getElementById(el); if (e) { e.value = v ?? ''; e.dataset.auto = '' } }
+  // older records kept one ID: show it in the matching box when the separate fields are still empty
+  const legacy = t => c.id_type === t && !c.eid_number && !c.passport_number && !c.visa_number
+  ncSetType(c.customer_type === 'company' ? 'company' : 'individual')
   set('nc-code', 'C-' + String(c.id).padStart(4, '0'))
   set('nc-name', c.name)
   set('nc-phone', c.phone)
   set('nc-email', c.email)
   set('nc-emirate', c.emirate || 'Sharjah')
   set('nc-nationality', c.nationality)
-  set('nc-idtype', c.id_type || 'emirates_id')
-  set('nc-idnum', c.id_number)
-  set('nc-idexp', c.id_expiry)
+  set('nc-dob', c.dob); set('nc-gender', c.gender || ''); set('nc-designation', c.designation)
+  set('nc-eid', c.eid_number || (legacy('emirates_id') ? c.id_number : '')); set('nc-eidexp', c.eid_expiry || (legacy('emirates_id') ? c.id_expiry : ''))
+  set('nc-pp', c.passport_number || (legacy('passport') ? c.id_number : '')); set('nc-ppexp', c.passport_expiry || (legacy('passport') ? c.id_expiry : ''))
+  set('nc-visa', c.visa_number || (legacy('visa') ? c.id_number : '')); set('nc-visaexp', c.visa_expiry || (legacy('visa') ? c.id_expiry : ''))
+  set('nc-address', c.address); set('nc-tl', c.trade_license_no); set('nc-tlexp', c.trade_license_expiry)
+  set('nc-est', c.est_card_no); set('nc-estexp', c.est_card_expiry); set('nc-contact', c.contact_person); set('nc-contactph', c.contact_phone)
   document.getElementById('nc-scan-status').innerHTML = ''
   set('nc-trn', c.trn)
   set('nc-notes', c.notes)
   ncFillParents(c.parent_id || '', c.id)
-  document.getElementById('nc-title').textContent = 'Edit Customer'
+  document.getElementById('nc-title').textContent = c.customer_type === 'company' ? 'Edit Company' : 'Edit Customer'
   document.getElementById('nc-save-btn').textContent = 'Save Changes'
+  document.getElementById('nc-save-more').style.display = 'none'
   initCustPhoto(c)
   openModal('new-customer-modal')
 }
@@ -7066,8 +7337,9 @@ let _custViewMode  = 'grid' // 'grid' | 'list'
 const CUST_TYPE_CFG = {
   individual: { label:'Individual', badge:'b-blue',  color:'#0ea5e9', bg:'#e6f4ff', icon:'👤' },
   company:    { label:'Company',    badge:'b-purple', color:'#7c3aed', bg:'#f0e6ff', icon:'🏢' },
-  freelancer: { label:'Freelancer', badge:'b-amber',  color:'#f59e0b', bg:'#fff4e6', icon:'⭐' },
 }
+CUST_TYPE_CFG.freelancer = CUST_TYPE_CFG.individual      // older records: shown as Individual
+const custActive = c => c && c.is_active !== false
 
 function setCustTab(cat, btn) {
   _custTabFilter = cat
@@ -7086,17 +7358,35 @@ function toggleCustView() {
     : '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>'
 }
 
+// company filter on the Customers page: every company, plus "no company"
+function fillCustCoFilter() {
+  const sel = document.getElementById('cust-co-filter'); if (!sel) return
+  const cur = sel.value
+  const cos = (CUSTOMERS || []).filter(c => c.customer_type === 'company').sort((a, b) => String(a.name).localeCompare(b.name))
+  sel.innerHTML = '<option value="">All companies</option><option value="none">No company (individuals)</option>' +
+    cos.map(c => `<option value="${c.id}">${dEsc(c.name)}${custActive(c) ? '' : ' (inactive)'}</option>`).join('')
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : ''
+}
 function filterCustomersPage() {
-  const q   = (document.getElementById('cust-page-search')?.value || '').toLowerCase()
+  const q   = (document.getElementById('cust-page-search')?.value || '').toLowerCase().trim()
+  const coF = document.getElementById('cust-co-filter')?.value || ''
+  const st  = document.getElementById('cust-status')?.value || 'active'
   let list  = CUSTOMERS
-  if (_custTabFilter !== 'all') list = list.filter(c => c.customer_type === _custTabFilter)
+  if (_custTabFilter === 'company') list = list.filter(c => c.customer_type === 'company')
+  else if (_custTabFilter === 'individual') list = list.filter(c => c.customer_type !== 'company')
+  if (st === 'active') list = list.filter(custActive)
+  else if (st === 'inactive') list = list.filter(c => !custActive(c))
+  if (coF === 'none') list = list.filter(c => c.customer_type !== 'company' && !c.parent_id)
+  else if (coF) list = list.filter(c => String(c.id) === coF || String(c.parent_id) === coF)
   if (q) list = list.filter(c =>
     c.name.toLowerCase().includes(q) ||
     (c.phone||'').includes(q) ||
     (c.email||'').toLowerCase().includes(q) ||
-    (c.trn||'').includes(q)
+    (c.trn||'').includes(q) ||
+    [c.eid_number, c.passport_number, c.visa_number, c.id_number, c.trade_license_no].some(v => v && String(v).toLowerCase().includes(q)) ||
+    custEmployer(c).toLowerCase().includes(q)
   )
-  renderCustomersPage(list)
+  renderCustomersPage(list, { grouped: !q && _custTabFilter !== 'individual' && document.getElementById('cust-group')?.checked !== false })
 }
 
 // Customer picture: the photo if there is one, otherwise the coloured initials
@@ -7104,14 +7394,28 @@ const custPhotoUrl = c => `/api/${CID}/customers/${c.id}/photo?v=${c.photo_versi
 const custPhotoImg = c => `<img class="cust-photo" src="${custPhotoUrl(c)}" alt="" loading="lazy">`
 
 function custEmployer(c) { const p = c && c.parent_id && (CUSTOMERS || []).find(x => x.id === c.parent_id); return p ? p.name : '' }
-function renderCustomersPage(customers) {
+function renderCustomersPage(customers, opts) {
+  if (opts === undefined) { filterCustomersPage(); return }        // called after data changed: re-apply the filters
+  fillCustCoFilter()
   // Update stats
-  const all  = CUSTOMERS.length
-  const co   = CUSTOMERS.filter(c => c.customer_type === 'company').length
-  const ind  = CUSTOMERS.filter(c => c.customer_type === 'individual').length
-  const free = CUSTOMERS.filter(c => c.customer_type === 'freelancer').length
+  const act  = CUSTOMERS.filter(custActive)
+  const all  = act.length
+  const co   = act.filter(c => c.customer_type === 'company').length
+  const ind  = act.filter(c => c.customer_type !== 'company').length
+  const staff = act.filter(c => c.customer_type !== 'company' && c.parent_id).length
   const setS = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v }
-  setS('cstat-total', all); setS('cstat-company', co); setS('cstat-individual', ind); setS('cstat-freelancer', free)
+  setS('cstat-total', all); setS('cstat-company', co); setS('cstat-individual', ind); setS('cstat-staff', staff)
+
+  // grouped: employees sit under their company (when the company is in the list), not as separate cards
+  const grouped = !!(opts && opts.grouped)
+  const inList = new Set(customers.filter(c => c.customer_type === 'company').map(c => c.id))
+  const staffOf = new Map()
+  if (grouped) customers.forEach(c => { if (c.parent_id && inList.has(c.parent_id)) { if (!staffOf.has(c.parent_id)) staffOf.set(c.parent_id, []); staffOf.get(c.parent_id).push(c) } })
+  const top = grouped ? customers.filter(c => !(c.parent_id && inList.has(c.parent_id))) : customers
+  const esc = s => dEsc(s == null ? '' : String(s))
+  const ini = n => String(n || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
+  const empChip = c => c.customer_type === 'company'
+    ? `<span class="cust-emp-chip" title="Active employees">👥 ${c.staff_active || 0} employee${(c.staff_active || 0) === 1 ? '' : 's'}${c.staff_count > c.staff_active ? ` · ${c.staff_count - c.staff_active} inactive` : ''}</span>` : ''
 
   // Grid view
   const grid = document.getElementById('cust-grid')
@@ -7119,25 +7423,39 @@ function renderCustomersPage(customers) {
     if (!customers.length) {
       grid.innerHTML = '<div style="color:var(--fg3);padding:40px;text-align:center;grid-column:1/-1;font-size:14px;">No customers found</div>'
     } else {
-      grid.innerHTML = customers.map(c => {
+      grid.innerHTML = top.map(c => {
         const cfg   = CUST_TYPE_CFG[c.customer_type] || CUST_TYPE_CFG.individual
-        const initials = c.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase()
+        const initials = ini(c.name)
         const code  = 'C-' + String(c.id).padStart(4,'0')
-        return `<div class="cust-card" onclick="viewCustomerById(${c.id})">
+        const isCo = c.customer_type === 'company'
+        const staff = (staffOf.get(c.id) || []).sort((a, b) => (custActive(b) - custActive(a)) || String(a.name).localeCompare(b.name))
+        const staffHtml = isCo && staff.length ? `<div class="cust-staff" onclick="event.stopPropagation()">
+            ${staff.slice(0, 5).map(s => `<div class="cust-staff-row" onclick="viewCustomerById(${s.id})" title="${esc(s.name)}">
+              <span class="ava">${s.has_photo ? custPhotoImg(s) : ini(s.name)}</span><span class="nm">${esc(s.name)}${custActive(s) ? '' : ' <span class="badge b-gray" style="font-size:9px;">Inactive</span>'}</span><span class="ds">${esc(s.designation || s.phone || '')}</span></div>`).join('')}
+            ${staff.length > 5 ? `<div class="cust-staff-row" style="color:var(--accent);font-weight:700;" onclick="Companies.open(${c.id},'employees')">+ ${staff.length - 5} more — see all employees</div>` : ''}
+          </div>` : ''
+        return `<div class="cust-card${custActive(c) ? '' : ' inactive'}" onclick="viewCustomerById(${c.id})">
           <div style="display:flex;align-items:center;gap:12px;">
             <div class="cust-card-avatar" style="background:${cfg.bg};color:${cfg.color};overflow:hidden;">${c.has_photo ? custPhotoImg(c) : initials}</div>
             <div class="cust-card-info">
               <div style="font-size:14px;font-weight:700;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
-              <div style="font-size:11px;color:var(--fg3);margin-top:1px;">${code}${c.parent_id ? ' · 🏢 ' + dEsc(custEmployer(c)) : ''}</div>
+              <div style="font-size:11px;color:var(--fg3);margin-top:1px;">${code}${c.parent_id ? ' · 🏢 ' + dEsc(custEmployer(c)) : ''}${c.designation && c.parent_id ? ' · ' + esc(c.designation) : ''}</div>
             </div>
-            <span class="badge ${cfg.badge}" style="margin-left:auto;flex-shrink:0;">${cfg.icon} ${cfg.label}</span>
+            <span class="badge ${custActive(c) ? cfg.badge : 'b-gray'}" style="margin-left:auto;flex-shrink:0;">${custActive(c) ? cfg.icon + ' ' + cfg.label : 'Inactive'}</span>
           </div>
+          ${isCo ? `<div>${empChip(c)}</div>` : ''}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;font-size:12px;">
             <div><span style="color:var(--fg3);">📞 </span>${c.phone||'—'}</div>
             <div><span style="color:var(--fg3);">📍 </span>${c.emirate||'—'}</div>
             ${c.trn ? `<div style="grid-column:1/-1;font-family:'DM Mono',monospace;font-size:11px;color:var(--fg2);">TRN: ${c.trn}</div>` : ''}
             ${c.email ? `<div style="grid-column:1/-1;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${c.email}</div>` : ''}
           </div>
+          ${staffHtml}
+          ${isCo ? `<div style="display:flex;gap:6px;flex-wrap:wrap;" onclick="event.stopPropagation()">
+            <button class="btn btn-xs needs-customers_edit" style="background:#f0e6ff;color:#7c3aed;" onclick="newEmployee(${c.id})">+ Employee</button>
+            <button class="btn btn-xs" style="background:var(--surface2);color:var(--fg2);" onclick="Companies.open(${c.id},'statement')">Statement</button>
+            <button class="btn btn-xs" style="background:var(--surface2);color:var(--fg2);" onclick="Companies.open(${c.id},'overview')">Company page</button>
+          </div>` : ''}
           <div style="display:flex;gap:6px;padding-top:4px;border-top:1px solid var(--border);">
             <button class="btn btn-secondary btn-xs" onclick="event.stopPropagation();viewCustomerById(${c.id})">
               <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> View
@@ -7153,15 +7471,18 @@ function renderCustomersPage(customers) {
     }
   }
 
-  // List view
+  // List view (grouped: each company's employees in indented rows under it)
   const tbody = document.getElementById('cust-list-tbody')
   if (tbody) {
-    tbody.innerHTML = customers.map(c => {
+    const rows = []
+    top.forEach(c => { rows.push([c, false]); (staffOf.get(c.id) || []).sort((a, b) => String(a.name).localeCompare(b.name)).forEach(s => rows.push([s, true])) })
+    tbody.innerHTML = rows.map(([c, sub]) => {
       const cfg = CUST_TYPE_CFG[c.customer_type] || CUST_TYPE_CFG.individual
-      return `<tr>
+      return `<tr class="${sub ? 'cust-sub' : ''}" style="${custActive(c) ? '' : 'opacity:.6;'}">
         <td style="font-family:'DM Mono',monospace;font-size:11px;">C-${String(c.id).padStart(4,'0')}</td>
-        <td><div style="display:flex;align-items:center;gap:9px;"><span class="cust-dd-ava">${c.has_photo ? custPhotoImg(c) : cfg.icon}</span><strong>${c.name}</strong></div></td>
-        <td><span class="badge ${cfg.badge}">${cfg.icon} ${cfg.label}</span></td>
+        <td><div style="display:flex;align-items:center;gap:9px;">${sub ? '<span style="color:var(--fg3);">↳</span>' : ''}<span class="cust-dd-ava">${c.has_photo ? custPhotoImg(c) : cfg.icon}</span><strong style="cursor:pointer;" onclick="viewCustomerById(${c.id})">${esc(c.name)}</strong></div></td>
+        <td><span class="badge ${custActive(c) ? cfg.badge : 'b-gray'}">${custActive(c) ? cfg.icon + ' ' + cfg.label : 'Inactive'}</span></td>
+        <td>${c.customer_type === 'company' ? empChip(c) : (c.parent_id ? '🏢 ' + esc(custEmployer(c)) + (c.designation ? ` <span style="color:var(--fg3);font-size:11px;">· ${esc(c.designation)}</span>` : '') : '<span style="color:var(--fg3);">—</span>')}</td>
         <td>${c.phone||'—'}</td>
         <td>${c.emirate||'—'}</td>
         <td style="font-family:monospace;font-size:11px;">${c.trn||'—'}</td>
@@ -7169,6 +7490,7 @@ function renderCustomersPage(customers) {
           <div style="display:flex;gap:4px;">
             <button class="btn btn-secondary btn-xs" onclick="viewCustomerById(${c.id})">View</button>
             <button class="btn btn-xs needs-customers_edit" style="background:var(--accent-light);color:var(--accent);" onclick="editCustomer(${c.id})">Edit</button>
+            ${c.customer_type === 'company' ? `<button class="btn btn-xs needs-customers_edit" style="background:#f0e6ff;color:#7c3aed;" onclick="newEmployee(${c.id})">+ Employee</button>` : ''}
             <button class="btn btn-xs needs-customers_delete" style="background:var(--red-light,#fee2e2);color:var(--red);" onclick="deleteCustomer(${c.id},'${c.name.replace(/'/g,"\\'")}')">Del</button>
           </div>
         </td>
@@ -7186,27 +7508,48 @@ function quickBillCustomer(id) {
     : { name: c.name, phone: c.phone || '', custId: c.id, ...(emp ? { company: emp.name, companyId: emp.id } : {}) })
 }
 
+let _cprofId = null
+// Profile of a customer. A company opens its company page; a person opens this popup.
 async function viewCustomerById(id) {
   const c = CUSTOMERS.find(x => x.id === id)
   if (!c) return
+  if (c.customer_type === 'company' && window.Companies) { closeModal('customer-modal'); Companies.open(id, 'overview'); return }
+  _cprofId = id
   const cfg = CUST_TYPE_CFG[c.customer_type] || CUST_TYPE_CFG.individual
   const initials = c.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase()
+  const esc = v => dEsc(v == null ? '' : String(v))
+  const emp = c.parent_id && CUSTOMERS.find(x => x.id === c.parent_id)
+  const active = c.is_active !== false
+  const box = (label, val, full) => val ? `<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;${full ? 'grid-column:1/-1;' : ''}"><div style="font-size:10px;text-transform:uppercase;color:var(--fg3);letter-spacing:.06em;margin-bottom:3px;">${label}</div><div style="font-size:13px;font-weight:600;color:var(--fg);word-break:break-word;">${val}</div></div>` : ''
+  const legacy = t => c.id_type === t && !c.eid_number && !c.passport_number && !c.visa_number
+  const ids = [
+    ['Emirates ID', c.eid_number || (legacy('emirates_id') ? c.id_number : ''), c.eid_expiry || (legacy('emirates_id') ? c.id_expiry : '')],
+    ['Passport', c.passport_number || (legacy('passport') ? c.id_number : ''), c.passport_expiry || (legacy('passport') ? c.id_expiry : '')],
+    ['Visa / UID', c.visa_number || (legacy('visa') ? c.id_number : ''), c.visa_expiry || (legacy('visa') ? c.id_expiry : '')],
+  ]
+  const idCard = ([l, n, d]) => `<div style="border:1.5px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0;">
+      <div style="font-size:10px;text-transform:uppercase;color:var(--fg3);letter-spacing:.06em;font-weight:700;">${l}</div>
+      <div style="font-family:'DM Mono',monospace;font-size:12.5px;font-weight:600;margin:3px 0;word-break:break-all;">${n ? esc(n) : '<span style="color:var(--fg3);font-family:inherit;">Not recorded</span>'}</div>
+      ${d ? `<div style="font-size:11.5px;color:var(--fg2);">Expires ${esc(new Date(d + 'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))} ${custExpPill(d)}</div>` : ''}</div>`
+  const canEdit = typeof can !== 'function' || can('customers_edit')
 
   document.getElementById('cust-modal-title').textContent = c.name
   document.getElementById('cust-modal-body').innerHTML = `
-    <!-- Profile header -->
-    <div style="display:flex;align-items:center;gap:16px;padding:4px 0 20px;border-bottom:1px solid var(--border);margin-bottom:16px;">
+    <div style="display:flex;align-items:center;gap:16px;padding:4px 0 18px;border-bottom:1px solid var(--border);margin-bottom:16px;flex-wrap:wrap;">
       <div style="width:56px;height:56px;border-radius:14px;overflow:hidden;background:${cfg.bg};color:${cfg.color};display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;flex-shrink:0;">${c.has_photo ? custPhotoImg(c) : initials}</div>
-      <div style="flex:1;">
-        <div style="font-size:18px;font-weight:800;color:var(--fg);">${c.name}</div>
+      <div style="flex:1;min-width:200px;">
+        <div style="font-size:18px;font-weight:800;color:var(--fg);">${esc(c.name)}</div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap;">
-          <span class="badge ${cfg.badge}">${cfg.icon} ${cfg.label}</span>
+          <span class="badge ${active ? cfg.badge : 'b-gray'}">${active ? cfg.icon + ' ' + cfg.label : 'Inactive'}</span>
           <span style="font-size:12px;color:var(--fg3);">C-${String(c.id).padStart(4,'0')}</span>
-          ${c.emirate ? `<span style="font-size:12px;color:var(--fg3);">📍 ${c.emirate}</span>` : ''}
+          ${c.emirate ? `<span style="font-size:12px;color:var(--fg3);">📍 ${esc(c.emirate)}</span>` : ''}
+          ${emp ? `<a href="#" class="cust-emp-chip" style="text-decoration:none;" onclick="event.preventDefault();closeModal('customer-modal');Companies.open(${emp.id},'employees')">🏢 ${esc(emp.name)}${c.designation ? ' · ' + esc(c.designation) : ''}</a>` : ''}
         </div>
       </div>
-      <div style="display:flex;gap:8px;">
-        <button class="btn btn-secondary btn-sm needs-customers_edit" onclick="editCustomer(${c.id});closeModal('customer-modal')">Edit</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        ${canEdit ? `<button class="btn btn-secondary btn-sm" onclick="editCustomer(${c.id});closeModal('customer-modal')">Edit</button>
+        <button class="btn btn-secondary btn-sm" onclick="Companies.transfer(${c.id})">${emp ? 'Transfer' : 'Add to company'}</button>
+        <button class="btn btn-secondary btn-sm" style="color:${active ? 'var(--red)' : 'var(--green)'};" onclick="Companies.setActive(${c.id}, ${!active})">${active ? 'Deactivate' : 'Reactivate'}</button>` : ''}
         <button class="btn btn-primary btn-sm" onclick="quickBillCustomer(${c.id});closeModal('customer-modal')">
           <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 001.98 1.61h9.72a2 2 0 001.99-1.76L23 6H6"/></svg>
           Bill Now
@@ -7214,38 +7557,96 @@ async function viewCustomerById(id) {
       </div>
     </div>
 
-    <!-- Info grid -->
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px;">
-      ${c.phone  ? `<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;"><div style="font-size:10px;text-transform:uppercase;color:var(--fg3);letter-spacing:.06em;margin-bottom:3px;">Mobile</div><div style="font-size:13px;font-weight:600;">${c.phone}</div></div>` : ''}
-      ${c.email  ? `<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;"><div style="font-size:10px;text-transform:uppercase;color:var(--fg3);letter-spacing:.06em;margin-bottom:3px;">Email</div><div style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;">${c.email}</div></div>` : ''}
-      ${c.trn    ? `<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;"><div style="font-size:10px;text-transform:uppercase;color:var(--fg3);letter-spacing:.06em;margin-bottom:3px;">TRN</div><div style="font-size:13px;font-weight:600;font-family:monospace;">${c.trn}</div></div>` : ''}
-      ${c.nationality ? `<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;"><div style="font-size:10px;text-transform:uppercase;color:var(--fg3);letter-spacing:.06em;margin-bottom:3px;">Nationality</div><div style="font-size:13px;font-weight:600;">${c.nationality}</div></div>` : ''}
-      ${c.id_number || c.id_expiry ? `<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;"><div style="font-size:10px;text-transform:uppercase;color:var(--fg3);letter-spacing:.06em;margin-bottom:3px;">${(c.id_type||'ID').replace(/_/g,' ')}</div><div style="font-size:13px;font-weight:600;font-family:monospace;">${c.id_number||'—'}</div>${c.id_expiry ? (() => { const dl = Math.ceil((new Date(c.id_expiry+'T00:00:00') - new Date(localISO()+'T00:00:00'))/864e5); return `<div style="font-size:11.5px;margin-top:3px;color:${dl<0?'var(--red)':dl<=30?'var(--amber)':'var(--fg3)'};font-weight:${dl<=30?700:500};">Expires ${new Date(c.id_expiry+'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})}${dl<0?' · expired':dl<=30?` · ${dl} days left`:''}</div>` })() : ''}</div>` : ''}
-      ${c.notes  ? `<div style="background:var(--surface2);border-radius:8px;padding:10px 12px;grid-column:1/-1;"><div style="font-size:10px;text-transform:uppercase;color:var(--fg3);letter-spacing:.06em;margin-bottom:3px;">Notes</div><div style="font-size:13px;">${c.notes}</div></div>` : ''}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;">
+      ${box('Mobile', esc(c.phone))}${box('Email', esc(c.email))}${box('Nationality', esc(c.nationality))}
+      ${box('Date of birth', c.dob ? esc(new Date(c.dob + 'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})) : '')}
+      ${box('Gender', c.gender ? esc(c.gender[0].toUpperCase() + c.gender.slice(1)) : '')}${box('TRN', esc(c.trn))}${box('Notes', esc(c.notes), true)}
     </div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:18px;">${ids.map(idCard).join('')}</div>
 
-    <!-- Tabs: Invoices / Applications / Documents -->
-    <div style="border-bottom:1px solid var(--border);display:flex;gap:0;margin-bottom:16px;" id="cprof-tabs">
+    <div style="border-bottom:1px solid var(--border);display:flex;gap:0;margin-bottom:16px;overflow-x:auto;" id="cprof-tabs">
       <button class="cprof-tab active" data-t="invoices" onclick="switchCProfTab('invoices',this)">📄 Invoices</button>
+      <button class="cprof-tab" data-t="services" onclick="switchCProfTab('services',this)">🧾 Services received</button>
       <button class="cprof-tab" data-t="applications" onclick="switchCProfTab('applications',this)">📋 Applications</button>
       <button class="cprof-tab" data-t="documents" onclick="switchCProfTab('documents',this)">📁 Documents</button>
+      <button class="cprof-tab" data-t="employment" onclick="switchCProfTab('employment',this)">🏢 Employment</button>
     </div>
-    <div id="cprof-invoices"><div style="text-align:center;padding:20px;color:var(--fg3);">Loading…</div></div>
-    <div id="cprof-applications" hidden><div style="text-align:center;padding:20px;color:var(--fg3);">Loading…</div></div>
-    <div id="cprof-documents" hidden><div style="text-align:center;padding:20px;color:var(--fg3);">Loading…</div></div>
+    ${CPROF_TABS.map((t, i) => `<div id="cprof-${t}"${i ? ' hidden' : ''}><div style="text-align:center;padding:20px;color:var(--fg3);">Loading…</div></div>`).join('')}
   `
   openModal('customer-modal')
   loadCustProfileInvoices(c.id)
   loadCustProfileApps(c.id)
+  loadCustProfileServices(c.id)
+  loadCustProfileDocs(c.id)
+  loadCustProfileEmployment(c.id)
+}
+const CPROF_TABS = ['invoices', 'services', 'applications', 'documents', 'employment']
+// re-open the open profile after a change (transfer, deactivate)
+function refreshCustProfile() {
+  const m = document.getElementById('customer-modal')
+  if (_cprofId && m && !m.hidden) viewCustomerById(_cprofId)
+}
+function custExpPill(d) {
+  const t = new Date(); const today = new Date(t.getTime() - t.getTimezoneOffset() * 6e4).toISOString().slice(0, 10)
+  const days = Math.round((new Date(d + 'T00:00:00') - new Date(today + 'T00:00:00')) / 864e5)
+  if (days < 0) return `<span class="badge b-red" style="font-size:10px;">Expired ${-days}d ago</span>`
+  if (days <= 30) return `<span class="badge b-amber" style="font-size:10px;">${days}d left</span>`
+  return `<span class="badge b-green" style="font-size:10px;">Valid</span>`
 }
 
 function switchCProfTab(tab, btn) {
   document.querySelectorAll('.cprof-tab').forEach(b => b.classList.remove('active'))
   btn.classList.add('active')
-  ;['invoices','applications','documents'].forEach(t => {
+  CPROF_TABS.forEach(t => {
     const el = document.getElementById('cprof-' + t)
     if (el) el.hidden = t !== tab
   })
+}
+
+async function loadCustProfileServices(custId) {
+  const el = document.getElementById('cprof-services'); if (!el) return
+  try {
+    const rows = await apiFetch(`/${CID}/customers/${custId}/services`)
+    if (_cprofId !== custId) return
+    if (!rows.length) { el.innerHTML = '<div style="text-align:center;padding:24px;color:var(--fg3);font-size:13px;">No services recorded for this person yet.</div>'; return }
+    const esc = v => dEsc(v == null ? '' : String(v))
+    const total = rows.reduce((a, r) => a + r.line_amount + r.vat_amount, 0)
+    el.innerHTML = `<div class="tw"><table><thead><tr><th>Date</th><th>Invoice</th><th>Service</th><th>Paid by</th><th style="text-align:right;">Amount</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td style="font-size:12px;">${esc(new Date(r.date + 'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}))}</td>
+        <td><a href="#" onclick="event.preventDefault();viewSavedInvoice(${r.invoice_id})" style="font-family:'DM Mono',monospace;font-size:11px;font-weight:700;">${esc(r.invoice_number)}</a></td>
+        <td style="font-size:12.5px;">${esc(r.description)}${r.quantity !== 1 ? ' ×' + r.quantity : ''}</td>
+        <td style="font-size:12px;">${r.invoice_to_id && r.invoice_to_id !== custId ? '🏢 ' + esc(r.paid_by) : 'Self'}${r.payment_method === 'customer_credit' ? ' <span class="badge b-amber" style="font-size:9px;">on account</span>' : ''}</td>
+        <td style="text-align:right;font-weight:700;">${(r.line_amount + r.vat_amount).toFixed(2)}</td></tr>`).join('')}</tbody></table></div>
+      <div style="text-align:right;padding:10px 0;font-size:13px;font-weight:800;color:var(--accent);">${rows.length} service${rows.length === 1 ? '' : 's'} · AED ${total.toFixed(2)}</div>`
+  } catch (e) { el.innerHTML = '<div style="text-align:center;padding:20px;color:var(--fg3);">Could not load services.</div>' }
+}
+async function loadCustProfileDocs(custId) {
+  const el = document.getElementById('cprof-documents'); if (!el) return
+  try {
+    const all = (typeof DOCS !== 'undefined' && DOCS.length) ? DOCS : await apiFetch(`/${CID}/documents`)
+    if (_cprofId !== custId) return
+    const list = all.filter(d => d.customer_id === custId).sort((a, b) => (a.expires_at || '9999').localeCompare(b.expires_at || '9999'))
+    const esc = v => dEsc(v == null ? '' : String(v))
+    el.innerHTML = list.length ? `<div class="tw"><table><thead><tr><th>Document</th><th>Number</th><th>Expiry</th><th>Status</th></tr></thead><tbody>
+      ${list.map(d => `<tr><td style="font-weight:600;">${esc(d.name)}</td><td style="font-family:'DM Mono',monospace;font-size:11.5px;">${esc(d.doc_number || '—')}</td>
+        <td style="font-size:12px;">${d.expires_at ? esc(new Date(d.expires_at + 'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})) : '—'}</td><td>${d.expires_at ? custExpPill(d.expires_at) : ''}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div style="text-align:center;padding:24px;color:var(--fg3);font-size:13px;">No documents yet. ID expiries entered on the profile appear here automatically.</div>'
+  } catch (e) { el.innerHTML = '<div style="text-align:center;padding:20px;color:var(--fg3);">Could not load documents.</div>' }
+}
+async function loadCustProfileEmployment(custId) {
+  const el = document.getElementById('cprof-employment'); if (!el) return
+  try {
+    const rows = await apiFetch(`/${CID}/customers/${custId}/employment`)
+    if (_cprofId !== custId) return
+    const esc = v => dEsc(v == null ? '' : String(v))
+    const fd = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) : '—'
+    const why = { transfer: 'Transferred', left: 'Left', deactivated: 'Deactivated', removed: 'Removed' }
+    el.innerHTML = rows.length ? `<div class="tw"><table><thead><tr><th>Company</th><th>Designation</th><th>From</th><th>To</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td style="font-weight:600;"><a href="#" onclick="event.preventDefault();closeModal('customer-modal');Companies.open(${r.employer_id},'employees')">🏢 ${esc(r.employer_name)}</a></td>
+        <td>${esc(r.designation || '—')}</td><td style="font-size:12px;">${fd(r.joined_on)}</td><td style="font-size:12px;">${r.left_on ? fd(r.left_on) : '<span class="badge b-green" style="font-size:10px;">Current</span>'}</td>
+        <td style="font-size:11.5px;color:var(--fg3);">${r.left_on ? (why[r.end_reason] || '') : ''}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div style="text-align:center;padding:24px;color:var(--fg3);font-size:13px;">Not employed by a company — an individual customer. Use “Add to company” to link them.</div>'
+  } catch (e) { el.innerHTML = '<div style="text-align:center;padding:20px;color:var(--fg3);">Could not load employment history.</div>' }
 }
 
 async function loadCustProfileInvoices(custId) {
@@ -7263,7 +7664,7 @@ async function loadCustProfileInvoices(custId) {
     let total = 0
     el.innerHTML = `
       <div class="tw"><table>
-        <thead><tr><th>Invoice #</th><th>Date</th><th>Services</th><th style="text-align:right;">Amount</th><th>Payment</th><th></th></tr></thead>
+        <thead><tr><th>Invoice #</th><th>Date</th><th>Paid by</th><th style="text-align:right;">Amount</th><th>Payment</th><th></th></tr></thead>
         <tbody>${allInvs.map(inv => {
           const amt = parseFloat(inv.total||0)
           total += amt
@@ -7271,7 +7672,7 @@ async function loadCustProfileInvoices(custId) {
           return `<tr>
             <td style="font-family:'DM Mono',monospace;font-size:11px;font-weight:700;color:var(--accent);">${inv.invoice_number||inv.id}</td>
             <td style="font-size:12px;">${date}</td>
-            <td style="font-size:12px;color:var(--fg3);">${inv.lines_count||'—'} items</td>
+            <td style="font-size:12px;color:var(--fg3);">${inv.invoice_to_id && inv.invoice_to_id !== custId ? '🏢 ' + dEsc(inv.invoice_to_name || '') : 'Self'}</td>
             <td style="text-align:right;font-weight:700;">AED ${amt.toFixed(2)}</td>
             <td><span class="badge b-green" style="font-size:10px;">${inv.payment_method||'Cash'}</span></td>
             <td><button class="btn btn-secondary btn-xs" onclick="viewSavedInvoice(${inv.id})">View</button></td>
@@ -7288,7 +7689,7 @@ async function loadCustProfileApps(custId) {
   const el = document.getElementById('cprof-applications')
   if (!el) return
   try {
-    const apps = ALL_APPS.filter(a => a.customer_id == custId)
+    const apps = ALL_APPS.filter(a => a.customer_id == custId || a.beneficiary_id == custId)
     if (!apps.length) {
       el.innerHTML = '<div style="text-align:center;padding:24px;color:var(--fg3);font-size:13px;">No applications for this customer.</div>'
       return
@@ -7396,7 +7797,7 @@ function cbMatches(p, kind) {
   // a company is chosen: its staff first (all of them while the box is short), then other matches
   const coId = CB[p] && CB[p].companyId
   if (coId && kind !== 'company') {
-    const staff = all.filter(c => c.parent_id === coId && (!q || (kind === 'phone' ? custDigits(c.phone).includes(qd) : String(c.name || '').toLowerCase().includes(q.trim()) || custDigits(c.phone).includes(qd || '#'))))
+    const staff = all.filter(c => c.parent_id === coId && custActive(c) && (!q || (kind === 'phone' ? custDigits(c.phone).includes(qd) : String(c.name || '').toLowerCase().includes(q.trim()) || custDigits(c.phone).includes(qd || '#'))))
       .sort((a, b) => String(a.name).localeCompare(b.name))
     const more = q.replace(/\s+/g, '').length >= 4 ? (cbMatchesAll(p, kind) || []).filter(c => c.parent_id !== coId) : []
     const rows = [...staff, ...more].slice(0, 40)
@@ -7407,12 +7808,12 @@ function cbMatches(p, kind) {
 function cbMatchesAll(p, kind) {
   const raw = cbVal(p, kind), q = raw.toLowerCase(), qd = custDigits(raw), all = CUSTOMERS || []
   if (kind === 'company') {
-    return all.filter(c => c.customer_type === 'company' && (!q || String(c.name || '').toLowerCase().includes(q)))
+    return all.filter(c => c.customer_type === 'company' && custActive(c) && (!q || String(c.name || '').toLowerCase().includes(q)))
       .sort((a, b) => (String(b.name).toLowerCase().startsWith(q) - String(a.name).toLowerCase().startsWith(q)) || String(a.name).localeCompare(b.name)).slice(0, 40)
   }
   const enough = kind === 'phone' ? raw.replace(/\D/g, '').length >= 4 && qd.length >= 2 : q.replace(/\s+/g, '').length >= 4   // 4 digits as typed (0501…)
   if (!enough) return null
-  return all.filter(c => c.customer_type !== 'company')
+  return all.filter(c => c.customer_type !== 'company' && custActive(c))
     .map(c => [c, kind === 'phone' ? (custDigits(c.phone).includes(qd) ? 1 : 0) : custScore(c, q, qd)]).filter(x => x[1])
     .sort((a, b) => a[1] - b[1] || String(a[0].name).localeCompare(b[0].name)).slice(0, 40).map(x => x[0])
 }
@@ -7476,7 +7877,8 @@ function cbStatus(p) {
   if (company) chips.push(st.companyId ? '<span class="cb-chip old">✓ Saved company</span>' : `<span class="cb-chip new">＋ New company — saved ${when}</span>`)
   if (name || phone || company) chips.push(`<button type="button" class="cb-clear" onclick="cbReset('${p}')">Clear</button>`)
   el.innerHTML = chips.join('')
-  if (p === 'pos') payCreditLabel(!!company)
+  if (p === 'pos') { billRefsChanged(); payCreditLabel(!!company && billPayer() === 'company') }
+  if (p === 'qtf' && typeof qtRefsChanged === 'function') qtRefsChanged()
 }
 // Billing: the credit button reads "Company Account" while a company is chosen (adds the bill to the company's balance)
 function payCreditLabel(isCo) {
@@ -7718,7 +8120,7 @@ async function openEditInvoice(id) {
 function renderEditInvLines(lines) {
   document.getElementById('edit-inv-lines').innerHTML = lines.map((l,i) => `
     <div style="display:grid;grid-template-columns:3fr 1fr 1fr auto;gap:8px;align-items:center;margin-bottom:6px;" id="edit-line-${i}"
-      data-cat="${l.vat_category||'S'}" data-sid="${l.service_id||''}">
+      data-cat="${l.vat_category||'S'}" data-sid="${l.service_id||''}" data-ben="${l.beneficiary_id||''}" data-benname="${dEsc(l.beneficiary_name||'')}">
       <input type="text" class="input" placeholder="Description" value="${(l.description||'').replace(/"/g,'&quot;')}"
         style="font-size:12px;padding:6px 8px;" oninput="updateEditLine(${i})">
       <input type="number" class="input" placeholder="Qty" value="${l.quantity||1}"
@@ -7749,7 +8151,8 @@ function getEditInvLines() {
   return Array.from(rows).map(row => {
     const inputs = row.querySelectorAll('input')
     return { description: inputs[0].value, quantity: parseFloat(inputs[1].value)||1, unit_price: parseFloat(inputs[2].value)||0,
-      vat_category: row.dataset.cat || 'S', service_id: row.dataset.sid ? parseInt(row.dataset.sid) : null }
+      vat_category: row.dataset.cat || 'S', service_id: row.dataset.sid ? parseInt(row.dataset.sid) : null,
+      beneficiary_id: row.dataset.ben ? parseInt(row.dataset.ben) : null, beneficiary_name: row.dataset.benname || null }
   })
 }
 
@@ -7822,7 +8225,7 @@ function renderApplicationsTable(apps) {
     const selColor = STATUS_COLORS[st] || '#64748b'
     return `<tr onclick="showAppStatusTracker(${a.id},'${ref}','${(a.service_type||'').replace(/'/g,"'")}','${(a.customer_name||a.customer_full_name||'').replace(/'/g,"'")}','${st}')" style="cursor:pointer;">
       <td style="font-family:'DM Mono',monospace;font-size:11px;font-weight:700;color:var(--accent);">${ref}</td>
-      <td style="font-weight:600;">${a.customer_name||a.customer_full_name||'—'}</td>
+      <td style="font-weight:600;">${dEsc(a.customer_name||a.customer_full_name||'—')}${a.beneficiary_name && a.beneficiary_id !== a.customer_id ? `<div style="font-size:11px;color:var(--fg3);font-weight:500;">for ${dEsc(a.beneficiary_name)}</div>` : ''}</td>
       <td style="font-size:12px;">${a.service_type||'—'}</td>
       <td style="font-size:12px;">${priDot}${a.assigned_to||'—'}</td>
       <td style="font-size:11px;font-family:'DM Mono',monospace;">${a.govt_ref||'—'}</td>
@@ -7919,7 +8322,7 @@ function filterApps() {
   const type   = document.getElementById('app-filter-type')?.value||''
   const status = document.getElementById('app-filter-status')?.value||''
   let apps = ALL_APPS
-  if (q)      apps = apps.filter(a => (a.app_number||'').toLowerCase().includes(q) || (a.customer_name||a.customer_full_name||'').toLowerCase().includes(q) || (a.service_type||'').toLowerCase().includes(q))
+  if (q)      apps = apps.filter(a => (a.app_number||'').toLowerCase().includes(q) || (a.customer_name||a.customer_full_name||'').toLowerCase().includes(q) || (a.beneficiary_name||'').toLowerCase().includes(q) || (a.service_type||'').toLowerCase().includes(q))
   if (type)   apps = apps.filter(a => (a.service_type||'').toLowerCase().includes(type.toLowerCase()))
   if (status) apps = apps.filter(a => (a.status||'new') === status)
   renderApplicationsTable(apps)
@@ -8568,8 +8971,8 @@ try { renderCart(); } catch (e) { console.error(e); }
 <script src="ops.js?v=3"></script>
 <script src="branches.js?v=5"></script>
 <script src="idscan.js?v=1"></script>
-<script src="idscan-ui.js?v=1"></script>
+<script src="idscan-ui.js?v=2"></script>
 <script src="chat-data.js?v=2"></script>
 <script src="chat-nlp.js?v=2"></script>
-<script src="chatbot.js?v=3"></script>
-<script src="companies.js?v=1"></script>
+<script src="chatbot.js?v=4"></script>
+<script src="companies.js?v=2"></script>

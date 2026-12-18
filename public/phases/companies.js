@@ -13,7 +13,10 @@
   const PAYLBL = { cash: 'Paid — cash', card: 'Paid — card', bank_transfer: 'Paid — bank', customer_credit: 'On account' }
   const balTxt = b => b < -0.004 ? 'Advance ' + aed(-b) : aed(b)
 
-  const S = { list: null, co: null, st: null, tab: 'statement', f: { from: '', to: '', svc: '', emp: '' }, services: null, docs: null }
+  const S = { list: null, co: null, st: null, tab: 'overview', f: { from: '', to: '', svc: '', emp: '' }, services: null, docs: null,
+    staff: null, apps: null, act: null, af: { from: '', to: '', type: '' }, ef: { q: '', st: 'active' }, grid: null }
+  const cust = id => (typeof CUSTOMERS !== 'undefined' ? CUSTOMERS : []).find(c => c.id === id)
+  const ini = s => String(s || '?').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase()
 
   // ── page markup ─────────────────────────────────────────────
   function mount() {
@@ -38,6 +41,24 @@
   .co-head{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:flex-start}
   .co-actions{display:flex;gap:8px;flex-wrap:wrap}
   #page-companies td.r,#page-companies th.r{text-align:right}
+  .co-ov{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+  @media(max-width:900px){.co-ov{grid-template-columns:1fr}}
+  .co-kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px}
+  .co-kv div{background:var(--surface2);border-radius:8px;padding:9px 11px;font-size:13px;min-width:0}
+  .co-kv span{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);font-weight:700;margin-bottom:2px}
+  .co-qa{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+  .co-qa button{display:flex;align-items:center;gap:8px;padding:11px 12px;border:1.5px solid var(--border);border-radius:12px;background:var(--surface);font:inherit;font-weight:700;font-size:12.5px;cursor:pointer;color:var(--fg);text-align:left}
+  .co-qa button:hover{border-color:var(--accent);color:var(--accent)}
+  .co-qa button i{font-style:normal;font-size:17px}
+  .co-tl{display:flex;flex-direction:column}
+  .co-tl-row{display:grid;grid-template-columns:34px 1fr auto;gap:10px;padding:9px 4px;border-bottom:1px solid var(--border);align-items:start}
+  .co-tl-ic{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:14px;background:var(--surface2)}
+  .co-tl-row .t{font-weight:700;font-size:13px}.co-tl-row .d{font-size:12px;color:var(--fg3)}.co-tl-row .m{text-align:right;font-size:12px;color:var(--fg3);white-space:nowrap}
+  .co-ava{width:30px;height:30px;border-radius:9px;background:#e6f4ff;color:#0ea5e9;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;vertical-align:middle;flex-shrink:0}
+  .co-ava img{width:100%;height:100%;object-fit:cover}
+  .co-grid-t input,.co-grid-t select{font-size:12px;padding:5px 7px;min-height:30px;width:100%}
+  .co-grid-t td{padding:3px 4px}.co-grid-t th{font-size:10.5px;white-space:nowrap}
+  .co-bad td{background:#fdecec}
 </style>
 <div id="co-list-view">
   <div class="co-stats" id="co-stats"></div>
@@ -113,6 +134,54 @@
       <button class="btn btn-primary" onclick="Companies.saveStaff()">Add employee</button>
     </div>
   </div>
+</div>
+<div class="modal-overlay" id="co-tr-modal" hidden onclick="if(event.target===this)closeModal('co-tr-modal')">
+  <div class="modal" style="max-width:440px;width:95vw;">
+    <div class="modal-header"><span class="modal-title">Transfer employee</span><button class="close-btn" onclick="closeModal('co-tr-modal')">✕</button></div>
+    <div class="modal-body">
+      <div id="co-tr-info" style="font-size:13px;margin-bottom:12px;"></div>
+      <div class="form-grid">
+        <div class="fg full"><label>Move to</label><select id="co-tr-to"></select></div>
+        <div class="fg"><label>From date</label><input id="co-tr-date" type="date"></div>
+        <div class="fg"><label>Designation <small>(new company)</small></label><input id="co-tr-desig" maxlength="100"></div>
+      </div>
+      <div style="font-size:12px;color:var(--fg3);margin-top:10px;">Past bills stay on the old company's statement. New bills go to the new company. Documents move with the person.</div>
+    </div>
+    <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;">
+      <button class="btn btn-secondary" onclick="closeModal('co-tr-modal')">Cancel</button>
+      <button class="btn btn-primary" id="co-tr-save" onclick="Companies.saveTransfer()">Transfer</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="co-grid-modal" hidden onclick="if(event.target===this)closeModal('co-grid-modal')">
+  <div class="modal" style="max-width:1180px;width:97vw;">
+    <div class="modal-header"><span class="modal-title" id="co-grid-title">Add employees</span><button class="close-btn" onclick="closeModal('co-grid-modal')">✕</button></div>
+    <div class="modal-body">
+      <div id="co-grid-info" style="font-size:12.5px;color:var(--fg3);margin-bottom:10px;"></div>
+      <div class="tw" style="max-height:58vh;overflow:auto;"><table class="co-grid-t"><thead><tr><th>#</th><th>Name *</th><th>Mobile</th><th>Designation</th><th>Nationality</th><th>Emirates ID</th><th>EID expiry</th><th>Passport</th><th>Passport expiry</th><th>Visa / UID</th><th>Visa expiry</th><th></th></tr></thead>
+        <tbody id="co-grid-body"></tbody></table></div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+        <button class="btn btn-secondary btn-sm" onclick="Companies.gridAdd(5)">+ 5 rows</button>
+        <button class="btn btn-secondary btn-sm" onclick="Companies.importExcel()">⬆ Fill from Excel…</button>
+        <button class="btn btn-secondary btn-sm" onclick="Companies.excelTemplate()">⬇ Excel template</button>
+        <input type="file" id="co-grid-file" accept=".xlsx,.xls,.csv" hidden onchange="Companies.readExcel(this)">
+      </div>
+      <div id="co-grid-result" style="margin-top:10px;font-size:12.5px;"></div>
+    </div>
+    <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;">
+      <button class="btn btn-secondary" onclick="closeModal('co-grid-modal')">Close</button>
+      <button class="btn btn-primary" id="co-grid-save" onclick="Companies.gridSave()">Save employees</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="co-next-modal" hidden onclick="if(event.target===this)closeModal('co-next-modal')">
+  <div class="modal" style="max-width:460px;width:95vw;">
+    <div class="modal-header"><span class="modal-title">Company saved</span><button class="close-btn" onclick="closeModal('co-next-modal')">✕</button></div>
+    <div class="modal-body">
+      <div id="co-next-info" style="font-size:13.5px;margin-bottom:14px;"></div>
+      <div class="co-qa" id="co-next-actions"></div>
+    </div>
+  </div>
 </div>`)
   }
 
@@ -159,10 +228,15 @@
   // ── one company ─────────────────────────────────────────────
   async function open(id, tab) {
     mount()
+    if (typeof nav === 'function' && !document.getElementById('page-companies').classList.contains('active')) {
+      const item = document.querySelector('.nav-item[onclick*="companies"]')
+      nav('companies', item, { keep: true })
+    }
     S.co = { id }
-    S.tab = tab || 'statement'
+    S.tab = tab || 'overview'
     S.f = { from: '', to: '', svc: '', emp: '' }
-    S.docs = null
+    S.af = { from: '', to: '', type: '' }
+    S.docs = null; S.staff = null; S.apps = null; S.act = null
     document.getElementById('co-list-view').style.display = 'none'
     const v = document.getElementById('co-view')
     v.style.display = ''
@@ -190,16 +264,20 @@
   }
   function render() {
     const st = S.st, co = st.company, sm = st.summary
-    const tabs = [['statement', 'Statement'], ['invoices', 'Invoices'], ['payments', 'Payments'], ['staff', `Staff (${st.staff.length})`], ['documents', 'Documents & expiry']]
+    const nStaff = st.staff.filter(s => s.current && s.is_active).length
+    const tabs = [['overview', 'Overview'], ['employees', `Employees (${nStaff})`], ['applications', 'Services / Applications'], ['documents', 'Documents'],
+      ['invoices', 'Invoices & Payments'], ['statement', 'Statement'], ['history', 'Transaction History']]
+    const cc = cust(co.id) || {}
     document.getElementById('co-view').innerHTML = `
       <div style="margin-bottom:10px;"><button class="btn btn-secondary btn-sm" onclick="Companies.load()">← All companies</button></div>
       <div class="card card-body">
         <div class="co-head">
           <div>
-            <div style="font-size:20px;font-weight:800;">${e(co.name)}</div>
+            <div style="font-size:20px;font-weight:800;">🏢 ${e(co.name)} ${cc.is_active === false ? '<span class="badge b-gray" style="vertical-align:middle;">Inactive</span>' : ''}</div>
             <div style="font-size:12.5px;color:var(--fg3);">${e([co.phone, co.email, co.trn && 'TRN ' + co.trn].filter(Boolean).join(' · ') || 'No contact details')}</div>
             <div style="font-size:12px;color:var(--fg3);margin-top:4px;">Opening balance: <b>${aed(co.opening_balance)}</b>${co.opening_date ? ' as of ' + fmtD(co.opening_date) : ''}
-              <a href="#" onclick="event.preventDefault();Companies.editOpening()" style="margin-left:6px;">edit</a> · <a href="#" onclick="event.preventDefault();editCustomer(${co.id})">edit company</a></div>
+              <a href="#" onclick="event.preventDefault();Companies.editOpening()" style="margin-left:6px;">edit</a> · <a href="#" class="needs-customers_edit" onclick="event.preventDefault();editCustomer(${co.id})">edit company</a>
+              · <a href="#" class="needs-customers_edit" onclick="event.preventDefault();Companies.setActive(${co.id}, ${cc.is_active === false})">${cc.is_active === false ? 'reactivate' : 'deactivate'}</a></div>
           </div>
           <div style="text-align:right;">
             <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);">${sm.balance < -0.004 ? 'Advance (credit)' : 'Balance due'}${S.f.to ? ' at ' + fmtD(S.f.to) : ''}</div>
@@ -222,7 +300,7 @@
     const cats = [...new Set((S.services || []).map(s => s.category).filter(Boolean))].sort()
     const svcOpts = `<option value="">All services</option>${cats.length ? `<optgroup label="Category">${cats.map(c => `<option value="c:${e(c)}" ${S.f.svc === 'c:' + c ? 'selected' : ''}>${e(c)}</option>`).join('')}</optgroup>` : ''}
       <optgroup label="Service">${(S.services || []).map(s => `<option value="s:${s.id}" ${S.f.svc === 's:' + s.id ? 'selected' : ''}>${e(s.name)}</option>`).join('')}</optgroup>`
-    const empOpts = `<option value="">All (company + staff)</option><option value="company" ${S.f.emp === 'company' ? 'selected' : ''}>Company itself</option>${st.staff.map(s => `<option value="${s.id}" ${String(S.f.emp) === String(s.id) ? 'selected' : ''}>${e(s.name)}</option>`).join('')}`
+    const empOpts = `<option value="">All (company + staff)</option><option value="company" ${S.f.emp === 'company' ? 'selected' : ''}>Company itself</option>${st.staff.map(s => `<option value="${s.id}" ${String(S.f.emp) === String(s.id) ? 'selected' : ''}>${e(s.name)}${s.current ? '' : ' (former)'}</option>`).join('')}`
     return `<div class="co-filters">
       <div><label>From</label><input type="date" value="${S.f.from}" onchange="Companies.setF('from',this.value)"></div>
       <div><label>To</label><input type="date" value="${S.f.to}" onchange="Companies.setF('to',this.value)"></div>
@@ -271,31 +349,176 @@
         <div class="co-sec">Payments received</div>${payTable(st.payments)}
         <div class="co-sec">Account (on-account bills and payments)${filtered ? ' — all services and staff' : ''}</div>${ledgerTable(st.ledger)}</div>`
     } else if (S.tab === 'invoices') {
-      box.innerHTML = `${filtersHtml(true)}<div class="card card-body">${invTable(st.invoices)}</div>`
-    } else if (S.tab === 'payments') {
-      box.innerHTML = `${filtersHtml(false)}<div class="card card-body">${payTable(st.payments)}</div>`
-    } else if (S.tab === 'staff') {
-      await loadDocs()
-      const byCust = docsByCustomer()
-      box.innerHTML = `<div class="card card-body">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><div style="font-size:12.5px;color:var(--fg3);">Staff are customers saved under ${e(S.co.name)}. In Billing, choose the company to pick one of them.</div>
-        <button class="btn btn-primary btn-sm needs-customers_edit" onclick="Companies.addStaff()">+ Add staff</button></div>
-        ${st.staff.length ? `<div class="tw"><table><thead><tr><th>Name</th><th>Mobile</th><th>Documents</th><th>Next expiry</th><th></th></tr></thead><tbody>
-          ${st.staff.map(s => { const d = (byCust.get(s.id) || []).filter(x => x.expires_at).sort((a, b) => a.expires_at.localeCompare(b.expires_at))[0]
-            return `<tr><td style="font-weight:600;">${e(s.name)}</td><td>${e(s.phone || '—')}</td><td>${(byCust.get(s.id) || []).length}</td><td>${d ? `${e(d.name)} — ${expPill(d.expires_at)}` : '—'}</td>
-            <td style="white-space:nowrap;"><button class="btn btn-secondary btn-xs" onclick="editCustomer(${s.id})">Edit</button>
-            <button class="btn btn-secondary btn-xs" onclick="Companies.setF('emp','${s.id}');Companies.tab('statement')">Statement</button>
-            <button class="btn btn-xs needs-customers_edit" style="background:#fdecec;color:#c62828;border:1px solid #c62828;" onclick="Companies.unlinkStaff(${s.id})">Remove</button></td></tr>` }).join('')}
-          </tbody></table></div>` : '<div style="padding:18px;text-align:center;color:var(--fg3);">No staff yet</div>'}</div>`
+      box.innerHTML = `${filtersHtml(true)}<div class="card card-body"><div class="co-sec" style="margin-top:0;">Invoices (${st.invoices.length})</div>${invTable(st.invoices)}
+        <div class="co-sec">Payments received (${st.payments.length})</div>${payTable(st.payments)}</div>`
+    } else if (S.tab === 'overview') {
+      box.innerHTML = '<div style="padding:20px;text-align:center;color:var(--fg3);">Loading…</div>'
+      await Promise.all([loadStaff(), loadAct()])
+      if (S.tab !== 'overview') return
+      box.innerHTML = overviewHtml()
+    } else if (S.tab === 'employees') {
+      box.innerHTML = '<div style="padding:20px;text-align:center;color:var(--fg3);">Loading…</div>'
+      await loadStaff()
+      if (S.tab !== 'employees') return
+      box.innerHTML = employeesHtml()
+    } else if (S.tab === 'applications') {
+      box.innerHTML = '<div style="padding:20px;text-align:center;color:var(--fg3);">Loading…</div>'
+      if (!S.apps) { try { S.apps = await apiFetch(`/${CID}/companies/${S.co.id}/applications`) } catch (err) { S.apps = []; showToast(errMsg(err), 'error') } }
+      if (S.tab !== 'applications') return
+      box.innerHTML = appsHtml()
+    } else if (S.tab === 'history') {
+      box.innerHTML = '<div style="padding:20px;text-align:center;color:var(--fg3);">Loading…</div>'
+      await loadAct()
+      if (S.tab !== 'history') return
+      box.innerHTML = historyHtml()
     } else if (S.tab === 'documents') {
       await loadDocs()
-      const ids = new Set([S.co.id, ...st.staff.map(s => s.id)])
+      const ids = new Set([S.co.id, ...st.staff.filter(s => s.current).map(s => s.id)])
       const list = (S.docs || []).filter(d => ids.has(d.customer_id)).sort((a, b) => (a.expires_at || '9999').localeCompare(b.expires_at || '9999'))
-      box.innerHTML = `<div class="card card-body">${list.length ? `<div class="tw"><table><thead><tr><th>Employee</th><th>Document</th><th>Number</th><th>Expiry</th><th>Status</th></tr></thead><tbody>
-        ${list.map(d => `<tr><td>${e(d.customer_id === S.co.id ? S.co.name : d.customer_name || '')}</td><td>${e(d.name)}</td><td>${e(d.doc_number || '')}</td><td>${d.expires_at ? fmtD(d.expires_at) : '—'}</td><td>${d.expires_at ? expPill(d.expires_at) : ''}</td></tr>`).join('')}
+      const exp = list.filter(d => d.expires_at && d.expires_at < today()).length
+      const soon = list.filter(d => d.expires_at && d.expires_at >= today() && (new Date(d.expires_at) - new Date(today())) / 864e5 <= 30).length
+      box.innerHTML = `<div class="card card-body">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <div style="font-size:12.5px;color:var(--fg3);">${list.length} document${list.length === 1 ? '' : 's'} for ${e(S.co.name)} and its current employees${exp ? ` · <span class="co-pill exp">${exp} expired</span>` : ''}${soon ? ` · <span class="co-pill soon">${soon} expiring ≤30 days</span>` : ''}</div>
+          <button class="btn btn-primary btn-sm" onclick="nav('documents', document.querySelector('.nav-item[onclick*=documents]'));setTimeout(()=>{const s=document.getElementById('doc-company-filter');if(s){s.value='${S.co.id}';s.dispatchEvent(new Event('change'))}},300)">Open in Documents</button>
+        </div>
+        ${list.length ? `<div class="tw"><table><thead><tr><th>Employee</th><th>Document</th><th>Number</th><th>Expiry</th><th>Status</th></tr></thead><tbody>
+        ${list.map(d => `<tr><td>${e(d.customer_id === S.co.id ? S.co.name + ' (company)' : d.customer_name || '')}</td><td>${e(d.name)}</td><td>${e(d.doc_number || '')}</td><td>${d.expires_at ? fmtD(d.expires_at) : '—'}</td><td>${d.expires_at ? expPill(d.expires_at) : ''}</td></tr>`).join('')}
         </tbody></table></div>` : '<div style="padding:18px;text-align:center;color:var(--fg3);">No documents for this company or its staff</div>'}</div>`
     }
     if (typeof applyPermUi === 'function') applyPermUi()
+  }
+  // ── overview / employees / applications / history ───────────
+  async function loadStaff(force) { if (!S.staff || force) { try { S.staff = await apiFetch(`/${CID}/companies/${S.co.id}/staff`) } catch (err) { S.staff = { current: [], past: [] }; showToast(errMsg(err), 'error') } } }
+  async function loadAct(force) {
+    if (S.act && !force) return
+    const p = new URLSearchParams(); if (S.af.from) p.set('from', S.af.from); if (S.af.to) p.set('to', S.af.to); if (S.af.type) p.set('type', S.af.type)
+    try { S.act = await apiFetch(`/${CID}/companies/${S.co.id}/activity?${p}`) } catch (err) { S.act = []; showToast(errMsg(err), 'error') }
+  }
+  const kv = (l, v) => v ? `<div><span>${l}</span>${v}</div>` : ''
+  function overviewHtml() {
+    const st = S.st, sm = st.summary, c = cust(S.co.id) || {}
+    const cur = S.staff.current, act = cur.filter(s => s.is_active)
+    const idExp = s => [s.eid_expiry, s.passport_expiry, s.visa_expiry].filter(Boolean)
+    const expd = act.reduce((a, s) => a + idExp(s).filter(d => d < today()).length, 0)
+    const soon = act.reduce((a, s) => a + idExp(s).filter(d => d >= today() && (new Date(d) - new Date(today())) / 864e5 <= 30).length, 0)
+    const pill = d => d ? `${fmtD(d)} ${expPill(d)}` : ''
+    return `<div class="co-stats">${[
+        ['Employees', `${act.length}${cur.length > act.length ? ` <small style="font-size:11px;color:var(--fg3);">+${cur.length - act.length} inactive</small>` : ''}`],
+        ['Invoices', `${sm.invoices} · ${aed(sm.billed)}`], ['Payments received', aed(sm.received)],
+        [sm.balance < -0.004 ? 'Advance' : 'Balance due', `<span class="${sm.balance > 0.004 ? 'co-bal' : 'co-adv'}">${aed(Math.abs(sm.balance))}</span>`],
+        ['Staff IDs expired', `<span class="${expd ? 'co-bal' : ''}">${expd}</span>`], ['Expiring ≤30 days', soon],
+      ].map(([l, v]) => `<div class="card co-stat"><div class="l">${l}</div><div class="v" style="font-size:17px;">${v}</div></div>`).join('')}</div>
+      <div class="co-ov">
+        <div class="card card-body">
+          <div class="co-sec" style="margin-top:0;">Company details</div>
+          <div class="co-kv">${kv('Phone', e(c.phone))}${kv('Email', e(c.email))}${kv('Emirate', e(c.emirate))}${kv('TRN', e(c.trn))}${kv('Address', e(c.address))}
+            ${kv('Trade licence', [e(c.trade_license_no), pill(c.trade_license_expiry)].filter(Boolean).join('<br>'))}
+            ${kv('Establishment card', [e(c.est_card_no), pill(c.est_card_expiry)].filter(Boolean).join('<br>'))}
+            ${kv('Contact person', [e(c.contact_person), e(c.contact_phone)].filter(Boolean).join('<br>'))}${kv('Notes', e(c.notes))}
+            ${kv('Opening balance', aed(st.company.opening_balance) + (st.company.opening_date ? ' · ' + fmtD(st.company.opening_date) : ''))}</div>
+          ${!c.trade_license_no && !c.address && !c.contact_person ? `<div style="font-size:12px;color:var(--fg3);margin-top:8px;">Add the licence, address and contact person with <a href="#" onclick="event.preventDefault();editCustomer(${S.co.id})">edit company</a>.</div>` : ''}
+          <div class="co-sec">Quick actions</div>
+          <div class="co-qa">
+            <button class="needs-customers_edit" onclick="newEmployee(${S.co.id})"><i>👤</i>Add employee</button>
+            <button class="needs-customers_edit" onclick="Companies.quickGrid()"><i>▦</i>Add several</button>
+            <button class="needs-customers_edit" onclick="Companies.importExcel(true)"><i>⬆</i>Import Excel</button>
+            <button onclick="quickBillCustomer(${S.co.id})"><i>🧾</i>New bill</button>
+            <button onclick="Companies.pay()"><i>💵</i>Receive payment</button>
+            <button onclick="Companies.tab('statement')"><i>📄</i>Statement</button>
+          </div>
+        </div>
+        <div class="card card-body">
+          <div class="co-sec" style="margin-top:0;display:flex;justify-content:space-between;">Recent activity <a href="#" onclick="event.preventDefault();Companies.tab('history')" style="text-transform:none;letter-spacing:0;">See all</a></div>
+          ${timeline((S.act || []).slice(0, 8))}
+        </div>
+      </div>`
+  }
+  const TL_IC = { invoice: ['🧾', '#e6f4ff'], payment: ['💵', '#e8f7ee'], application: ['📋', '#fff4e5'], document: ['📁', '#f0e6ff'], staff: ['👤', '#eef2ff'], edit: ['✏️', 'var(--surface2)'] }
+  function timeline(rows) {
+    if (!rows.length) return '<div style="padding:14px;text-align:center;color:var(--fg3);font-size:12.5px;">Nothing yet</div>'
+    return `<div class="co-tl">${rows.map(x => { const [ic, bg] = TL_IC[x.type] || ['•', 'var(--surface2)']
+      const when = x.date || String(x.at || '').slice(0, 10)
+      return `<div class="co-tl-row"><div class="co-tl-ic" style="background:${bg}">${ic}</div>
+        <div><div class="t">${x.type === 'invoice' && x.ref_id ? `<a href="#" onclick="event.preventDefault();viewSavedInvoice(${x.ref_id})">${e(x.title)}</a>` : e(x.title)}</div><div class="d">${[x.detail ? e(x.detail) : '', x.by ? 'by ' + e(x.by) : ''].filter(Boolean).join(' · ')}</div></div>
+        <div class="m">${when ? fmtD(when) : ''}${x.amount ? `<br><b style="color:${x.amount < 0 ? 'var(--green)' : 'var(--fg)'}">${x.amount < 0 ? '−' : ''}${n2(Math.abs(x.amount))}</b>` : ''}</div></div>` }).join('')}</div>`
+  }
+  function historyHtml() {
+    const types = [['', 'Everything'], ['invoice', 'Invoices'], ['payment', 'Payments'], ['application', 'Applications'], ['document', 'Documents'], ['staff', 'Employees'], ['edit', 'Profile edits']]
+    return `<div class="co-filters">
+        <div><label>From</label><input type="date" value="${S.af.from}" onchange="Companies.setAF('from',this.value)"></div>
+        <div><label>To</label><input type="date" value="${S.af.to}" onchange="Companies.setAF('to',this.value)"></div>
+        <div><label>Show</label><select onchange="Companies.setAF('type',this.value)">${types.map(([v, l]) => `<option value="${v}" ${S.af.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      </div>
+      <div class="card card-body"><div style="font-size:12px;color:var(--fg3);margin-bottom:6px;">${(S.act || []).length} entr${(S.act || []).length === 1 ? 'y' : 'ies'} — newest first</div>${timeline(S.act || [])}</div>`
+  }
+  async function setAF(k, v) { S.af[k] = v; await loadAct(true); if (S.tab === 'history') document.getElementById('co-tab-body').innerHTML = historyHtml() }
+  function idCell(num, d) { return num || d ? `<div style="font-size:11.5px;">${e(num || '')}</div>${d ? expPill(d) : ''}` : '<span style="color:var(--fg3);">—</span>' }
+  function employeesHtml() {
+    const q = S.ef.q.toLowerCase().trim(), stF = S.ef.st
+    const rows = S.staff.current.filter(s => (stF === 'all' || (stF === 'active') === s.is_active) &&
+      (!q || [s.name, s.phone, s.designation, s.eid_number, s.passport_number].some(v => v && String(v).toLowerCase().includes(q))))
+    const canEdit = typeof can !== 'function' || can('customers_edit')
+    return `<div class="card card-body">
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <div class="co-filters" style="margin:0;">
+          <div><label>Search</label><input value="${e(S.ef.q)}" placeholder="Name, mobile, ID…" oninput="Companies.setEF('q',this.value)" style="min-width:200px;"></div>
+          <div><label>Status</label><select onchange="Companies.setEF('st',this.value)"><option value="active" ${stF === 'active' ? 'selected' : ''}>Active</option><option value="inactive" ${stF === 'inactive' ? 'selected' : ''}>Inactive</option><option value="all" ${stF === 'all' ? 'selected' : ''}>All</option></select></div>
+        </div>
+        <div class="co-actions needs-customers_edit">
+          <button class="btn btn-primary btn-sm" onclick="newEmployee(${S.co.id})">+ Employee</button>
+          <button class="btn btn-secondary btn-sm" onclick="Companies.quickGrid()">▦ Add several</button>
+          <button class="btn btn-secondary btn-sm" onclick="Companies.importExcel(true)">⬆ Import Excel</button>
+          <button class="btn btn-secondary btn-sm" onclick="Companies.addStaff()">Move existing customer here</button>
+        </div>
+      </div>
+      <div id="co-emp-table">${empTable(rows, canEdit)}</div>
+      ${S.staff.past.length ? `<div class="co-sec">Former employees (${S.staff.past.length})</div>
+        <div class="tw"><table><thead><tr><th>Name</th><th>Designation</th><th>Joined</th><th>Left</th><th>Now</th><th></th></tr></thead><tbody>
+        ${S.staff.past.map(p => `<tr><td style="font-weight:600;">${e(p.name)}</td><td>${e(p.designation || '—')}</td><td>${p.joined_on ? fmtD(p.joined_on) : '—'}</td><td>${p.left_on ? fmtD(p.left_on) : '—'}</td>
+          <td>${p.end_reason === 'transfer' && p.now_with ? '→ ' + e(p.now_with) : p.now_with ? e(p.now_with) : '<span style="color:var(--fg3);">Individual</span>'}</td>
+          <td><button class="btn btn-secondary btn-xs" onclick="viewCustomerById(${p.id})">View</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+    </div>`
+  }
+  function empTable(rows, canEdit) {
+    if (!rows.length) return `<div style="padding:22px;text-align:center;color:var(--fg3);">${S.staff.current.length ? 'No employee matches' : 'No employees yet — add them with the buttons above'}</div>`
+    return `<div class="tw"><table><thead><tr><th>Employee</th><th>Designation</th><th>Mobile</th><th>Emirates ID</th><th>Passport</th><th>Visa</th><th>Joined</th><th></th></tr></thead><tbody>
+      ${rows.map(s => `<tr style="${s.is_active ? '' : 'opacity:.6;'}">
+        <td><div style="display:flex;align-items:center;gap:9px;cursor:pointer;" onclick="viewCustomerById(${s.id})"><span class="co-ava">${s.has_photo ? `<img src="/api/${CID}/customers/${s.id}/photo?v=${s.photo_version || 0}" alt="">` : ini(s.name)}</span>
+          <div><div style="font-weight:700;white-space:nowrap;">${e(s.name)}</div><div style="font-size:11px;color:var(--fg3);">C-${String(s.id).padStart(4, '0')}${s.is_active ? '' : ' · <b>Inactive</b>'}${s.docs ? ` · ${s.docs} doc${s.docs === 1 ? '' : 's'}` : ''}</div></div></div></td>
+        <td>${e(s.designation || '—')}</td><td>${e(s.phone || '—')}</td>
+        <td>${idCell(s.eid_number, s.eid_expiry)}</td><td>${idCell(s.passport_number, s.passport_expiry)}</td><td>${idCell(s.visa_number, s.visa_expiry)}</td>
+        <td>${s.joined_on ? fmtD(s.joined_on) : '—'}</td>
+        <td style="white-space:nowrap;">
+          <button class="btn btn-secondary btn-xs" onclick="Companies.billFor(${s.id})">Bill</button>
+          <button class="btn btn-secondary btn-xs" onclick="Companies.setF('emp','${s.id}');Companies.tab('statement')">Statement</button>
+          ${canEdit ? `<button class="btn btn-secondary btn-xs" onclick="editCustomer(${s.id})">Edit</button>
+          <button class="btn btn-secondary btn-xs" onclick="Companies.transfer(${s.id})">Transfer</button>
+          <button class="btn btn-xs" style="background:${s.is_active ? '#fdecec;color:#c62828;border:1px solid #c62828' : 'var(--green-light);color:var(--green);border:1px solid var(--green)'};" onclick="Companies.setActive(${s.id}, ${!s.is_active})">${s.is_active ? 'Deactivate' : 'Reactivate'}</button>` : ''}
+        </td></tr>`).join('')}</tbody></table></div>`
+  }
+  function setEF(k, v) {
+    S.ef[k] = v
+    if (k === 'q') { const rows = S.staff.current.filter(s => (S.ef.st === 'all' || (S.ef.st === 'active') === s.is_active) && (!v.trim() || [s.name, s.phone, s.designation, s.eid_number, s.passport_number].some(x => x && String(x).toLowerCase().includes(v.toLowerCase().trim()))))
+      document.getElementById('co-emp-table').innerHTML = empTable(rows, typeof can !== 'function' || can('customers_edit')); return }
+    document.getElementById('co-tab-body').innerHTML = employeesHtml()
+  }
+  function appsHtml() {
+    const list = S.apps || []
+    const badge = s => (typeof APP_STATUS_BADGE !== 'undefined' && APP_STATUS_BADGE[s]) || 'b-gray'
+    const label = s => (typeof APP_STATUS_LABELS !== 'undefined' && APP_STATUS_LABELS[s]) || String(s || '').replace(/_/g, ' ')
+    const open = list.filter(a => !['completed', 'rejected'].includes(a.status)).length
+    return `<div class="card card-body">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <div style="font-size:12.5px;color:var(--fg3);">${list.length} application${list.length === 1 ? '' : 's'} · ${open} open — asked for or paid by ${e(S.co.name)}</div>
+        <button class="btn btn-primary btn-sm needs-apps_edit" onclick="Companies.newApp()">+ New application</button>
+      </div>
+      ${list.length ? `<div class="tw"><table><thead><tr><th>Ref</th><th>Date</th><th>For (employee)</th><th>Service</th><th>Status</th><th>Gov. ref</th><th class="r">Fees</th></tr></thead><tbody>
+        ${list.map(a => `<tr><td style="font-family:'DM Mono',monospace;font-size:11.5px;font-weight:700;color:var(--accent);">${e(a.app_number)}</td><td>${fmtD(a.created)}</td>
+          <td>${e(a.beneficiary_id === S.co.id ? '— (company)' : a.beneficiary_name || '—')}</td><td>${e(a.service_type)}</td>
+          <td><span class="badge ${badge(a.status)}" style="font-size:10px;">${e(label(a.status))}</span></td><td>${e(a.govt_ref_number || a.govt_ref || '—')}</td>
+          <td class="r">${n2((Number(a.govt_fee) || 0) + (Number(a.service_fee) || 0))}</td></tr>`).join('')}</tbody></table></div>`
+        : '<div style="padding:18px;text-align:center;color:var(--fg3);">No applications yet</div>'}</div>`
   }
   function expPill(d) {
     const days = Math.round((new Date(d + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 864e5)
@@ -366,16 +589,157 @@
       closeModal('co-open-modal'); showToast('Opening balance saved'); refresh()
     } catch (err) { showToast(errMsg(err), 'error') }
   }
-  async function newCompany() {
-    const name = (prompt('Company name:') || '').trim(); if (!name) return
-    const dup = (CUSTOMERS || []).find(c => c.customer_type === 'company' && c.name.toLowerCase() === name.toLowerCase())
-    if (dup) { showToast('That company is already saved'); open(dup.id); return }
+  // the full customer form, set to Company; after saving it offers to add employees
+  function newCompany() {
+    openModal('new-customer-modal')
+    if (typeof ncSetType === 'function') ncSetType('company', true)
+    document.getElementById('nc-title').textContent = 'New Company'
+    document.getElementById('nc-save-btn').textContent = 'Save company'
+    setTimeout(() => document.getElementById('nc-name').focus(), 50)
+  }
+  function afterCompanySaved(c) {
+    mount()                    // its windows are created with the Companies page
+    document.getElementById('co-next-info').innerHTML = `<b>${e(c.name)}</b> is saved. Add its employees now?`
+    const go = js => `closeModal('co-next-modal');${js}`
+    document.getElementById('co-next-actions').innerHTML = `
+      <button onclick="${go(`newEmployee(${c.id})`)}"><i>👤</i>Add employee</button>
+      <button onclick="${go(`Companies.open(${c.id},'employees').then(()=>Companies.quickGrid())`)}"><i>▦</i>Add several</button>
+      <button onclick="${go(`Companies.open(${c.id},'employees').then(()=>Companies.importExcel(true))`)}"><i>⬆</i>Import Excel</button>
+      <button onclick="${go(`Companies.open(${c.id},'overview')`)}"><i>🏢</i>Company page</button>
+      <button onclick="closeModal('co-next-modal')"><i>⏱</i>Later</button>`
+    openModal('co-next-modal')
+  }
+
+  // ── transfer / deactivate ───────────────────────────────────
+  let trId = null
+  function transfer(id) {
+    mount()
+    const p = cust(id); if (!p) { showToast('Customer not loaded', 'error'); return }
+    trId = id
+    const from = p.parent_id && cust(p.parent_id)
+    document.getElementById('co-tr-info').innerHTML = `<b>${e(p.name)}</b><br><span style="color:var(--fg3);">Now: ${from ? '🏢 ' + e(from.name) : 'no company (individual)'}</span>`
+    const cos = (CUSTOMERS || []).filter(c => c.customer_type === 'company' && c.id !== p.parent_id && c.is_active !== false).sort((a, b) => String(a.name).localeCompare(b.name))
+    document.getElementById('co-tr-to').innerHTML = `<option value="">— Choose a company —</option>${cos.map(c => `<option value="${c.id}">${e(c.name)}</option>`).join('')}${p.parent_id ? '<option value="none">No company — keep as an individual</option>' : ''}`
+    document.getElementById('co-tr-date').value = today()
+    document.getElementById('co-tr-desig').value = p.designation || ''
+    openModal('co-tr-modal')
+  }
+  async function saveTransfer() {
+    const v = document.getElementById('co-tr-to').value
+    if (!v) { showToast('Choose where to move the employee', 'error'); return }
+    const btn = document.getElementById('co-tr-save'); btn.disabled = true
     try {
-      const c = await apiFetch(`/${CID}/customers`, { method: 'POST', body: JSON.stringify({ name, customer_type: 'company' }) })
-      if (Array.isArray(CUSTOMERS)) CUSTOMERS.push(c)
-      showToast('Company saved — add its phone, e-mail and TRN with “edit company”')
-      open(c.id)
+      const c = await apiFetch(`/${CID}/customers/${trId}/transfer`, { method: 'POST', body: JSON.stringify({
+        to: v === 'none' ? null : parseInt(v), date: document.getElementById('co-tr-date').value, designation: document.getElementById('co-tr-desig').value }) })
+      syncCust(c)
+      closeModal('co-tr-modal')
+      showToast(v === 'none' ? `${c.name} is no longer with a company` : `${c.name} moved to ${(cust(parseInt(v)) || {}).name || 'the new company'}`)
+      afterChange()
+    } catch (err) { showToast(errMsg(err), 'error') } finally { btn.disabled = false }
+  }
+  async function setActive(id, active) {
+    const p = cust(id) || { name: 'this customer' }
+    if (!active && !confirm(`Deactivate ${p.name}?
+
+${p.customer_type === 'company' ? 'The company and its staff' : 'They'} will no longer be offered in Billing and Quotation, and their documents leave the renewal reminders. Invoices, documents and history stay. You can reactivate any time.`)) return
+    try {
+      const c = await apiFetch(`/${CID}/customers/${id}`, { method: 'PATCH', body: JSON.stringify({ is_active: !!active }) })
+      syncCust(c)
+      showToast(`${c.name} ${active ? 'reactivated' : 'deactivated'}`)
+      afterChange()
     } catch (err) { showToast(errMsg(err), 'error') }
+  }
+  function syncCust(c) {
+    if (!c || typeof CUSTOMERS === 'undefined') return
+    const i = CUSTOMERS.findIndex(x => x.id === c.id); if (i >= 0) CUSTOMERS[i] = { ...CUSTOMERS[i], ...c }; else CUSTOMERS.push(c)
+  }
+  // after a change to people: refresh whatever shows them
+  function afterChange() {
+    if (typeof renderCustomersPage === 'function') renderCustomersPage(CUSTOMERS)
+    if (S.co && S.co.id && document.getElementById('page-companies').classList.contains('active')) reloadAll()
+    if (typeof refreshCustProfile === 'function') refreshCustProfile()
+  }
+  function reloadAll() { S.staff = null; S.act = null; S.apps = null; S.docs = null; return refresh() }
+  function billFor(id) { if (typeof quickBillCustomer === 'function') quickBillCustomer(id) }
+  function newApp() { if (typeof openNewAppFor === 'function') openNewAppFor(S.co.id) }
+
+  // ── add several employees: quick grid, filled by hand or from Excel ──
+  const GRID_COLS = [['name', 'text', 150], ['phone', 'tel', 30], ['designation', 'text', 100], ['nationality', 'text', 60],
+    ['eid_number', 'text', 60], ['eid_expiry', 'date'], ['passport_number', 'text', 60], ['passport_expiry', 'date'], ['visa_number', 'text', 60], ['visa_expiry', 'date']]
+  function quickGrid(rows) {
+    mount()
+    if (!S.co || !S.co.id) return
+    S.grid = rows && rows.length ? rows : Array.from({ length: 5 }, () => ({}))
+    document.getElementById('co-grid-title').textContent = 'Add employees — ' + S.co.name
+    document.getElementById('co-grid-info').innerHTML = `Type one employee per row (only the name is required), or <b>Fill from Excel</b>. Someone already saved with the same Emirates ID, passport, or name + mobile is linked instead of added twice.`
+    document.getElementById('co-grid-result').innerHTML = ''
+    drawGrid()
+    openModal('co-grid-modal')
+    setTimeout(() => { const f = document.querySelector('#co-grid-body input'); if (f) f.focus() }, 60)
+  }
+  function drawGrid(bad) {
+    const badRows = new Map((bad || []).map(b => [b.row - 1, b.reason]))
+    document.getElementById('co-grid-body').innerHTML = S.grid.map((r, i) => `<tr class="${badRows.has(i) ? 'co-bad' : ''}" title="${e(badRows.get(i) || '')}"><td style="color:var(--fg3);font-size:11px;">${i + 1}</td>
+      ${GRID_COLS.map(([k, t, max]) => `<td><input type="${t}" ${max ? `maxlength="${max}"` : ''} value="${e(r[k] || '')}" oninput="Companies.gridSet(${i},'${k}',this.value)" style="${t === 'date' ? 'min-width:130px;' : k === 'name' ? 'min-width:150px;' : 'min-width:100px;'}"></td>`).join('')}
+      <td><button class="btn btn-ghost btn-xs" title="Remove row" onclick="Companies.gridDel(${i})">✕</button></td></tr>`).join('')
+  }
+  function gridSet(i, k, v) { if (S.grid[i]) S.grid[i][k] = v }
+  function gridAdd(n) { for (let i = 0; i < n; i++) S.grid.push({}); drawGrid() }
+  function gridDel(i) { S.grid.splice(i, 1); if (!S.grid.length) S.grid.push({}); drawGrid() }
+  async function gridSave() {
+    const rows = S.grid.map((r, i) => ({ ...r, _i: i })).filter(r => Object.entries(r).some(([k, v]) => k !== '_i' && String(v || '').trim()))
+    if (!rows.length) { showToast('Type at least one employee', 'error'); return }
+    const missing = rows.find(r => !String(r.name || '').trim())
+    if (missing) { showToast(`Row ${missing._i + 1}: the name is missing`, 'error'); return }
+    const btn = document.getElementById('co-grid-save'); btn.disabled = true; btn.textContent = 'Saving…'
+    try {
+      const res = await apiFetch(`/${CID}/companies/${S.co.id}/staff/bulk`, { method: 'POST', body: JSON.stringify({ rows: rows.map(({ _i, ...r }) => r) }) })
+      try { CUSTOMERS = await apiFetch(`/${CID}/customers`) } catch (_) {}
+      const skipped = res.skipped.map(s => ({ ...s, row: rows[s.row - 1] ? rows[s.row - 1]._i + 1 : s.row }))
+      document.getElementById('co-grid-result').innerHTML = `<b style="color:var(--green);">${res.added} added</b>${res.linked ? `, <b>${res.linked} existing customer${res.linked === 1 ? '' : 's'} linked</b>` : ''}${skipped.length ? `, <b style="color:#c62828;">${skipped.length} not saved</b>:<ul style="margin:6px 0 0 18px;">${skipped.map(s => `<li>Row ${s.row}${s.name ? ' — ' + e(s.name) : ''}: ${e(s.reason)}</li>`).join('')}</ul>` : '.'}`
+      showToast(`${res.added + res.linked} employee${res.added + res.linked === 1 ? '' : 's'} saved under ${S.co.name}`)
+      if (skipped.length) { const keep = new Set(skipped.map(s => s.row - 1)); S.grid = S.grid.filter((_, i) => keep.has(i)); drawGrid(skipped.map((s, j) => ({ row: j + 1, reason: s.reason }))) }
+      else closeModal('co-grid-modal')
+      afterChange()
+    } catch (err) { showToast(errMsg(err), 'error') } finally { btn.disabled = false; btn.textContent = 'Save employees' }
+  }
+  const XL_HEAD = ['Name', 'Mobile', 'Email', 'Designation', 'Nationality', 'Emirates ID', 'Emirates ID expiry', 'Passport', 'Passport expiry', 'Visa / UID', 'Visa expiry', 'Date of birth', 'Gender', 'Joined on']
+  const XL_KEY = { name: 'name', mobile: 'phone', phone: 'phone', email: 'email', designation: 'designation', 'job title': 'designation', nationality: 'nationality',
+    'emirates id': 'eid_number', eid: 'eid_number', 'emirates id expiry': 'eid_expiry', 'eid expiry': 'eid_expiry', passport: 'passport_number', 'passport no': 'passport_number',
+    'passport expiry': 'passport_expiry', 'visa / uid': 'visa_number', visa: 'visa_number', uid: 'visa_number', 'visa expiry': 'visa_expiry', 'date of birth': 'dob', dob: 'dob', gender: 'gender', 'joined on': 'joined_on' }
+  function excelTemplate() {
+    saveBook('Employees template', [['Employees', [XL_HEAD, ['Ahmed Khan', '0501234567', '', 'Driver', 'Pakistan', '784-1990-1234567-1', '2026-08-31', 'AB1234567', '2030-01-15', '201/2024/1234567', '2026-08-31', '1990-05-20', 'male', '']]]])
+  }
+  function importExcel(fresh) {
+    if (!S.co || !S.co.id) return
+    if (fresh || document.getElementById('co-grid-modal').hidden) quickGrid()
+    document.getElementById('co-grid-file').click()
+  }
+  const ymdCell = v => {
+    if (v instanceof Date && !isNaN(v)) return new Date(v.getTime() - v.getTimezoneOffset() * 6e4).toISOString().slice(0, 10)
+    const s = String(v || '').trim(); if (!s) return ''
+    let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
+    m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`     // dd/mm/yyyy (UAE)
+    return s
+  }
+  async function readExcel(input) {
+    const f = input.files && input.files[0]; input.value = ''
+    if (!f) return
+    try {
+      const X = await loadXlsx()
+      const wb = X.read(await f.arrayBuffer(), { cellDates: true, raw: true })   // raw: CSV text is not guessed (05/06 stays day/month)
+      const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: true })
+      const hi = aoa.findIndex(r => r.some(c => XL_KEY[String(c).toLowerCase().trim()] === 'name'))
+      if (hi < 0) { showToast('No "Name" column found — use the Excel template', 'error'); return }
+      const keys = aoa[hi].map(c => XL_KEY[String(c).toLowerCase().trim()] || null)
+      const rows = aoa.slice(hi + 1).map(r => { const o = {}; keys.forEach((k, j) => { if (k && r[j] !== '' && r[j] != null) o[k] = /expiry|dob|joined/.test(k) ? ymdCell(r[j]) : String(r[j]).trim() }); return o })
+        .filter(o => Object.keys(o).length)
+      if (!rows.length) { showToast('The sheet has no employee rows', 'error'); return }
+      const filled = S.grid.filter(r => Object.values(r).some(v => String(v || '').trim()))
+      S.grid = [...filled, ...rows]
+      drawGrid()
+      document.getElementById('co-grid-result').innerHTML = `${rows.length} row${rows.length === 1 ? '' : 's'} read from <b>${e(f.name)}</b>. Check them, then press <b>Save employees</b>.`
+    } catch (err) { showToast('Could not read the file: ' + errMsg(err), 'error') }
   }
   function addStaff() {
     ;['co-staff-name', 'co-staff-phone', 'co-staff-find'].forEach(i => { document.getElementById(i).value = '' })
@@ -387,7 +751,7 @@
     const q = document.getElementById('co-staff-find').value.toLowerCase().trim(), qd = q.replace(/\D/g, '')
     const box = document.getElementById('co-staff-found')
     if (q.length < 2) { box.innerHTML = ''; return }
-    const rows = (CUSTOMERS || []).filter(c => c.customer_type !== 'company' && c.parent_id !== S.co.id &&
+    const rows = (CUSTOMERS || []).filter(c => c.customer_type !== 'company' && c.parent_id !== S.co.id && c.is_active !== false &&
       (String(c.name || '').toLowerCase().includes(q) || (qd.length >= 3 && String(c.phone || '').replace(/\D/g, '').includes(qd)))).slice(0, 30)
     const coName = id => { const x = (CUSTOMERS || []).find(c => c.id === id); return x ? x.name : '' }
     box.innerHTML = rows.length ? rows.map(c => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 6px;border-bottom:1px solid var(--border);">
@@ -400,13 +764,13 @@
     return c
   }
   async function linkStaff(id) {
-    try { await patchParent(id, S.co.id); closeModal('co-staff-modal'); showToast('Moved to ' + S.co.name); S.tab = 'staff'; refresh() }
+    try { await patchParent(id, S.co.id); closeModal('co-staff-modal'); showToast('Moved to ' + S.co.name); S.tab = 'employees'; afterChange() }
     catch (err) { showToast(errMsg(err), 'error') }
   }
   async function unlinkStaff(id) {
     const s = S.st.staff.find(x => x.id === id)
     if (!confirm(`Remove ${s ? s.name : 'this employee'} from ${S.co.name}?\n\nThe customer stays saved as an individual; their past bills stay in the company's statement only if they were billed to the company.`)) return
-    try { await patchParent(id, null); showToast('Removed from the company'); refresh() } catch (err) { showToast(errMsg(err), 'error') }
+    try { await patchParent(id, null); showToast('Removed from the company'); afterChange() } catch (err) { showToast(errMsg(err), 'error') }
   }
   async function saveStaff() {
     const name = document.getElementById('co-staff-name').value.trim(), phone = document.getElementById('co-staff-phone').value.trim()
@@ -414,7 +778,7 @@
     try {
       const c = await apiFetch(`/${CID}/customers`, { method: 'POST', body: JSON.stringify({ name, phone: phone || null, customer_type: 'individual', parent_id: S.co.id }) })
       if (Array.isArray(CUSTOMERS)) CUSTOMERS.push(c)
-      closeModal('co-staff-modal'); showToast(name + ' added'); S.tab = 'staff'; refresh()
+      closeModal('co-staff-modal'); showToast(name + ' added'); S.tab = 'employees'; afterChange()
     } catch (err) { showToast(errMsg(err), 'error') }
   }
 
@@ -568,6 +932,8 @@
   window.Companies = {
     load, open, renderList, tab: k => { S.tab = k; render() }, setF, range, pay, savePayment, delPayment, editOpening, saveOpening,
     newCompany, addStaff, findStaff, linkStaff, unlinkStaff, saveStaff, printStatement, printReceipt, printSummary, whatsapp, excel, excelSummary,
-    reloadIfOpen: () => { const p = document.getElementById('page-companies'); if (p && p.classList.contains('active')) { if (S.co && S.co.id) refresh(); else load() } },
+    afterCompanySaved, transfer, saveTransfer, setActive, billFor, newApp, setAF, setEF, quickGrid, gridSet, gridAdd, gridDel, gridSave,
+    excelTemplate, importExcel, readExcel,
+    reloadIfOpen: () => { const p = document.getElementById('page-companies'); if (p && p.classList.contains('active')) { if (S.co && S.co.id) reloadAll(); else load() } },
   }
 })()

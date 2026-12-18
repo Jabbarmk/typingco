@@ -75,7 +75,7 @@ const RENEWAL_SQL = `
 export async function runAutoReminders(cid = null) {
   if (!waConfigured()) return { enabled: false, sent: 0, failed: 0 }
   const [docs] = await pool.query(
-    `${RENEWAL_SQL} WHERE d.expires_at IS NOT NULL AND DATEDIFF(d.expires_at, CURDATE()) BETWEEN -30 AND ${REMINDER_STAGES[0]}
+    `${RENEWAL_SQL} WHERE d.expires_at IS NOT NULL AND COALESCE(c.is_active,1)=1 AND DATEDIFF(d.expires_at, CURDATE()) BETWEEN -30 AND ${REMINDER_STAGES[0]}
        ${cid ? 'AND d.company_id = ?' : ''}`, cid ? [cid] : [])
   let sent = 0, failed = 0
   for (const d of docs) {
@@ -166,7 +166,7 @@ export function registerOps(app) {
   app.get('/api/:cid/renewals', async (req, res) => {
     const ahead = Math.min(Math.max(parseInt(req.query.days) || 90, 1), 365)
     const [rows] = await pool.query(
-      `${RENEWAL_SQL} WHERE d.company_id=?${cbsql(req, 'c.branch_id')} AND d.expires_at IS NOT NULL
+      `${RENEWAL_SQL} WHERE d.company_id=?${cbsql(req, 'c.branch_id')} AND d.expires_at IS NOT NULL AND COALESCE(c.is_active,1)=1
          AND DATEDIFF(d.expires_at, CURDATE()) BETWEEN -90 AND ?
        ORDER BY d.expires_at ASC`, [req.params.cid, ahead])
     res.json(rows.map(d => ({
@@ -392,15 +392,15 @@ export function registerOps(app) {
   // What customers still owe: credit sales not yet covered by receipts booked to Accounts Receivable
   app.get('/api/:cid/reports/pending', async (req, res) => {
     const cid = req.params.cid
-    // a company's credit sales (billed to it, or to one of its staff) count under the company
+    // credit sales count under whoever pays (Invoice To): the company, or the person who paid personally
     const [inv] = await pool.query(
-      `SELECT COALESCE(i.bill_company_id, c.parent_id, i.customer_id, 0) AS customer_id,
-              COALESCE(MAX(IF(i.bill_company_id IS NOT NULL, i.company_name, NULL)), MAX(pc.name), MAX(i.customer_name), 'Walk-in') AS name, SUM(i.total) AS billed,
+      `SELECT COALESCE(i.invoice_to_id, i.bill_company_id, c.parent_id, i.customer_id, 0) AS customer_id,
+              COALESCE(MAX(pc.name), MAX(i.invoice_to_name), MAX(i.customer_name), 'Walk-in') AS name, SUM(i.total) AS billed,
               MIN(DATE_FORMAT(i.issue_date,'%Y-%m-%d')) AS oldest, MAX(DATEDIFF(CURDATE(), i.issue_date)) AS age_days, COUNT(*) AS invoices,
               MAX(COALESCE(pc.phone, c.phone)) AS phone
-       FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id LEFT JOIN customers pc ON pc.id=COALESCE(i.bill_company_id, c.parent_id)
+       FROM invoices i LEFT JOIN customers c ON c.id=i.customer_id LEFT JOIN customers pc ON pc.id=COALESCE(i.invoice_to_id, i.bill_company_id, c.parent_id)
        WHERE i.company_id=?${bsql(req, 'i.branch_id')} AND i.status='posted' AND i.payment_method='customer_credit'
-       GROUP BY COALESCE(i.bill_company_id, c.parent_id, i.customer_id, 0), IF(COALESCE(i.bill_company_id, c.parent_id, i.customer_id) IS NULL, LOWER(COALESCE(i.customer_name,'')), '')`, [cid])
+       GROUP BY COALESCE(i.invoice_to_id, i.bill_company_id, c.parent_id, i.customer_id, 0), IF(COALESCE(i.invoice_to_id, i.bill_company_id, c.parent_id, i.customer_id) IS NULL, LOWER(COALESCE(i.customer_name,'')), '')`, [cid])
     // companies with an opening balance but no credit sale yet
     const [opn] = await pool.query(
       `SELECT id AS customer_id, name, phone, opening_balance, DATE_FORMAT(COALESCE(opening_date, DATE(created_at)),'%Y-%m-%d') AS d

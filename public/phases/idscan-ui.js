@@ -53,8 +53,9 @@
   }
 
   // ── customer form ──
-  const KIND_TO_TYPE = { 'Emirates ID': 'emirates_id', 'Passport Copy': 'passport', 'Visa Copy': 'visa' }
-  const TYPE_TO_KIND = { emirates_id: 'Emirates ID', passport: 'Passport Copy', visa: 'Visa Copy' }
+  // which boxes each kind of ID fills
+  const KIND_BOXES = { 'Emirates ID': ['nc-eid', 'nc-eidexp'], 'Passport Copy': ['nc-pp', 'nc-ppexp'], 'Visa Copy': ['nc-visa', 'nc-visaexp'] }
+  const KIND_LABEL = { 'Emirates ID': 'Emirates ID', 'Passport Copy': 'passport', 'Visa Copy': 'visa' }
 
   window.scanCustomerId = async function (input) {
     const files = [...(input.files || [])].filter(f => /^image\//.test(f.type))
@@ -62,16 +63,18 @@
     if (!files.length) { say(status, 'Choose a picture (JPG or PNG) of the ID.'); return }
     const out = []
     try {
-      for (const f of files) out.push((await IDScan.readFile(f, TYPE_TO_KIND[$('nc-idtype').value] || null, m => busy(status, `${f.name}: ${m}`))).result)
+      for (const f of files) out.push((await IDScan.readFile(f, null, m => busy(status, `${f.name}: ${m}`))).result)
     } catch (e) {
       say(status, `<span class="warn">Couldn’t read the picture automatically</span> ${e.message === 'offline' ? '(the reader needs an internet connection the first time)' : ''}. Type the number and expiry below.`)
       input.value = ''; return
     }
     const r = IDScan.merge(out)
-    let switched = ''
-    if (r.kindFromImage && KIND_TO_TYPE[r.kind] && $('nc-idtype').value !== KIND_TO_TYPE[r.kind]) { $('nc-idtype').value = KIND_TO_TYPE[r.kind]; switched = ` It looks like a <b>${esc(r.kind)}</b>, so I set the ID type.` }
-    fill($('nc-idnum'), r.number); fill($('nc-idexp'), r.expiry)
-    say(status, summary(r) + switched)
+    // the picture says what it is; if it cannot tell, use the first ID that is still empty
+    let kind = KIND_BOXES[r.kind] ? r.kind : null
+    if (!kind) kind = Object.keys(KIND_BOXES).find(k => !$(KIND_BOXES[k][0]).value.trim()) || 'Emirates ID'
+    const [numBox, expBox] = KIND_BOXES[kind]
+    fill($(numBox), r.number); fill($(expBox), r.expiry)
+    say(status, summary(r) + ` Filled in the <b>${esc(KIND_LABEL[kind])}</b> boxes.`)
     input.value = ''
   }
 })()

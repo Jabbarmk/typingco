@@ -204,12 +204,49 @@ CREATE TABLE IF NOT EXISTS customers (
   parent_id     INT           NULL,                     -- employer: the company (a customer of type company) this person works for
   opening_balance DECIMAL(12,2) NOT NULL DEFAULT 0,     -- companies: amount owed from before this system
   opening_date  DATE          NULL,
+  is_active     TINYINT(1)    NOT NULL DEFAULT 1,       -- 0 = deactivated: hidden from billing / quotation pickers and reminders, history kept
+  designation   VARCHAR(100)  NULL,                     -- job title at the employer company
+  dob           DATE          NULL,
+  gender        ENUM('male','female') NULL,
+  eid_number    VARCHAR(50)   NULL,                     -- Emirates ID
+  eid_expiry    DATE          NULL,
+  passport_number VARCHAR(50) NULL,
+  passport_expiry DATE        NULL,
+  visa_number   VARCHAR(50)   NULL,                     -- residence visa file no / UID
+  visa_expiry   DATE          NULL,
+  trade_license_no VARCHAR(60) NULL,                    -- companies
+  trade_license_expiry DATE   NULL,
+  est_card_no   VARCHAR(60)   NULL,                     -- establishment (immigration) card
+  est_card_expiry DATE        NULL,
+  contact_person VARCHAR(150) NULL,
+  contact_phone VARCHAR(30)   NULL,
+  address       VARCHAR(300)  NULL,
   trn           VARCHAR(15),
   notes         TEXT,
   photo         MEDIUMTEXT    NULL,                     -- profile picture as a small data URL; served by /customers/:id/photo
   photo_version INT           NOT NULL DEFAULT 0,       -- bumps when the picture changes so browsers reload it
   created_at    TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (company_id) REFERENCES companies(id)
+);
+
+-- Employment of a person (customer) at a company (customer of type company), with history.
+-- customers.parent_id keeps the current employer for quick lookups; this table keeps every period.
+CREATE TABLE IF NOT EXISTS customer_staff (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  company_id    INT           NOT NULL,                 -- the business (tenant)
+  employer_id   INT           NOT NULL,                 -- the company
+  staff_id      INT           NOT NULL,                 -- the person
+  designation   VARCHAR(100)  NULL,
+  joined_on     DATE          NULL,
+  left_on       DATE          NULL,                     -- NULL = current
+  end_reason    ENUM('transfer','left','deactivated','removed') NULL,
+  created_by_name VARCHAR(100) NULL,
+  created_at    TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_cs_emp (company_id, employer_id),
+  INDEX idx_cs_staff (company_id, staff_id),
+  FOREIGN KEY (company_id)  REFERENCES companies(id),
+  FOREIGN KEY (employer_id) REFERENCES customers(id) ON DELETE CASCADE,
+  FOREIGN KEY (staff_id)    REFERENCES customers(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS services (
@@ -251,6 +288,9 @@ CREATE TABLE IF NOT EXISTS invoices (
   no_stamp        TINYINT(1)     NOT NULL DEFAULT 0,    -- 1 = print this invoice without the PAID stamp
   bill_company_id INT            NULL,                  -- the company billed (a customer of type company), if any
   company_name    VARCHAR(150)   NULL,
+  account_id      INT            NULL,                  -- Customer: account owner / who asked (the company, or the individual)
+  invoice_to_id   INT            NULL,                  -- Invoice To: who is responsible for paying (company or individual)
+  invoice_to_name VARCHAR(150)   NULL,
   deleted_at      DATETIME       NULL,                  -- set when an admin moves the invoice to Deleted (status='deleted')
   deleted_by      INT            NULL,
   deleted_by_name VARCHAR(100)   NULL,
@@ -273,6 +313,8 @@ CREATE TABLE IF NOT EXISTS invoice_lines (
   vat_rate     DECIMAL(5,4)   NOT NULL DEFAULT 0.05,
   line_amount  DECIMAL(12,2)  NOT NULL,
   vat_amount   DECIMAL(12,2)  NOT NULL DEFAULT 0,
+  beneficiary_id   INT          NULL,                   -- Beneficiary: the person who receives this service
+  beneficiary_name VARCHAR(150) NULL,
   FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE,
   FOREIGN KEY (service_id) REFERENCES services(id)
 );
@@ -304,6 +346,9 @@ CREATE TABLE IF NOT EXISTS applications (
   app_number      VARCHAR(30)   NOT NULL       ,
   customer_id     INT,
   customer_name   VARCHAR(150),
+  beneficiary_id  INT           NULL,                   -- the person the application is for (customer_id may be their company)
+  beneficiary_name VARCHAR(150) NULL,
+  invoice_to_id   INT           NULL,                   -- who pays for it
   service_type    VARCHAR(150)  NOT NULL,
   status          ENUM('new','doc_pending','ready_to_submit','submitted','processing','under_process','completed','rejected') DEFAULT 'new',
   priority        ENUM('normal','high','urgent') DEFAULT 'normal',
@@ -505,6 +550,8 @@ CREATE TABLE IF NOT EXISTS quotations (
   lead_phone    VARCHAR(30),
   lead_email    VARCHAR(150),
   lead_company  VARCHAR(150),
+  customer_id   INT           DEFAULT NULL,             -- saved customer (company or individual) the quote is for
+  invoice_to_id INT           DEFAULT NULL,             -- who will pay
   issue_date    DATE          NOT NULL,
   valid_until   DATE          DEFAULT NULL,
   subtotal      DECIMAL(12,2) DEFAULT 0.00,
@@ -533,6 +580,8 @@ CREATE TABLE IF NOT EXISTS quotation_lines (
   vat_rate       DECIMAL(5,4)  DEFAULT 0.0500,
   line_amount    DECIMAL(12,2) NOT NULL,
   vat_amount     DECIMAL(12,2) DEFAULT 0.00,
+  beneficiary_id   INT          DEFAULT NULL,           -- employee this line is for
+  beneficiary_name VARCHAR(150) DEFAULT NULL,
   FOREIGN KEY (quotation_id) REFERENCES quotations(id) ON DELETE CASCADE
 );
 

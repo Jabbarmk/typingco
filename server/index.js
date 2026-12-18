@@ -7,7 +7,9 @@ import { repairSchema } from './schema-repair.js'
 import { registerInvoiceSettings, ensureInvoiceSettingsSchema } from './invoice-settings.js'
 import { registerOps } from './ops.js'
 import { registerQuotes, sendMail } from './quotes.js'
-import { syncIdDocument, syncCustomerFromDoc, cleanDate, cleanNumber } from './ids.js'
+import { syncIdDocument, syncIdDocuments, syncLegacyId, syncCustomerFromDoc, cleanDate, cleanNumber } from './ids.js'
+import { profileUpdates, setEmployer, employmentHistory, PERSON_ID_FIELDS, COMPANY_ID_FIELDS } from './customer-core.js'
+import { migrateCustomers } from './customer-migrate.js'
 import { registerRoles, resolveRole, lastAdminGuard } from './roles.js'
 import { authMiddleware, issueToken, setSessionCookie, clearSessionCookie, profileOf, loadSessionUser, hasPerm } from './auth.js'
 import { ensureBranches, registerBranches, assignUsersWithoutBranch, branchSessionInfo, setUserBranches,
@@ -22,6 +24,7 @@ app.use(cors())
 app.use(express.json({ limit: '3mb' }))   // logos are sent as data URLs
 app.use(authMiddleware)                    // every /api route (except login/health) needs a signed-in session
 try { await repairSchema() } catch (e) { console.error('schema-repair failed:', e.message) }
+try { await migrateCustomers() } catch (e) { console.error('customer-migrate failed:', e.message) }
 await ensureAccountingSchema()
 await ensureInvoiceSettingsSchema()
 try { await ensureBranches() } catch (e) { console.error('branches setup failed:', e.message) }
@@ -258,6 +261,8 @@ app.delete('/api/companies/:id', async (req, res) => {
     await q('quotations',          'DELETE FROM quotations WHERE company_id=?')
     await q('leads',               'DELETE FROM leads WHERE company_id=?')
     await q('applications',        'DELETE FROM applications WHERE company_id=?')
+    await q('customer_payments',   'DELETE FROM customer_payments WHERE company_id=?')
+    await q('customer_staff',      'DELETE FROM customer_staff WHERE company_id=?')
     await q('customers',           'DELETE FROM customers WHERE company_id=?')
     await q('service_branch_prices','DELETE p FROM service_branch_prices p JOIN services s ON s.id=p.service_id WHERE s.company_id=?')
     await q('services',            'DELETE FROM services WHERE company_id=?')
@@ -486,8 +491,19 @@ app.post('/api/audit', async (req, res) => {
 // every customer column except the (large) photo itself; the photo is fetched from /customers/:id/photo
 const CUSTOMER_COLS = `id, company_id, branch_id, name, phone, email, nationality, id_type, id_number, DATE_FORMAT(id_expiry,'%Y-%m-%d') AS id_expiry, emirate, customer_type, trn, notes,
   parent_id, opening_balance, DATE_FORMAT(opening_date,'%Y-%m-%d') AS opening_date,
+  is_active, designation, DATE_FORMAT(dob,'%Y-%m-%d') AS dob, gender,
+  eid_number, DATE_FORMAT(eid_expiry,'%Y-%m-%d') AS eid_expiry, passport_number, DATE_FORMAT(passport_expiry,'%Y-%m-%d') AS passport_expiry,
+  visa_number, DATE_FORMAT(visa_expiry,'%Y-%m-%d') AS visa_expiry,
+  trade_license_no, DATE_FORMAT(trade_license_expiry,'%Y-%m-%d') AS trade_license_expiry, est_card_no, DATE_FORMAT(est_card_expiry,'%Y-%m-%d') AS est_card_expiry,
+  contact_person, contact_phone, address,
+  (SELECT COUNT(*) FROM customers s WHERE s.parent_id=customers.id) AS staff_count,
+  (SELECT COUNT(*) FROM customers s WHERE s.parent_id=customers.id AND s.is_active=1) AS staff_active,
   created_at, photo_version, (photo IS NOT NULL) AS has_photo`
-const asCustomer = r => r && { ...r, has_photo: !!r.has_photo, opening_balance: r.opening_balance == null ? 0 : parseFloat(r.opening_balance) }
+const asCustomer = r => r && { ...r, has_photo: !!r.has_photo, is_active: r.is_active == null ? true : !!r.is_active,
+  staff_count: Number(r.staff_count || 0), staff_active: Number(r.staff_active || 0),
+  opening_balance: r.opening_balance == null ? 0 : parseFloat(r.opening_balance) }
+const custType = t => t === 'company' ? 'company' : 'individual'      // 'freelancer' is no longer offered
+const byName = req => req.auth?.name || req.body?.user_name || null
 const num = v => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0 }
 // employer of a customer: null (none), the company's id, or false when it is not a saved company of this business
 async function validParent(cid, v, selfId, type) {
@@ -533,7 +549,8 @@ app.get('/api/:cid/customers/:id/photo', async (req, res) => {
 })
 
 app.post('/api/:cid/customers', async (req, res) => {
-  const { name, phone, email, nationality, id_type, id_number, id_expiry, emirate, customer_type, trn, notes, user_id } = req.body
+  const { name, phone, email, nationality, id_type, id_number, id_expiry, emirate, trn, notes, user_id } = req.body
+  const customer_type = custType(req.body.customer_type)
   if (!name || !String(name).trim()) return res.status(400).json({ error: 'Customer name is required' })
   const parentId = await validParent(req.params.cid, req.body.parent_id, null, customer_type)
   if (parentId === false) return res.status(400).json({ error: 'The employer must be a saved company' })
@@ -542,8 +559,14 @@ app.post('/api/:cid/customers', async (req, res) => {
   const [r] = await pool.query(
     'INSERT INTO customers (company_id,branch_id,name,phone,email,nationality,id_type,id_number,id_expiry,emirate,customer_type,trn,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
     [req.params.cid, branchId, name, phone||null, email||null, nationality||null, id_type||'emirates_id', cleanNumber(id_number), cleanDate(id_expiry), emirate||'Dubai', customer_type||'individual', trn||null, notes||null])
-  await syncIdDocument(req.params.cid, r.insertId, user_id)       // an ID expiry also becomes a tracked document (renewals, reminders)
-  if (parentId) await pool.query('UPDATE customers SET parent_id=? WHERE id=?', [parentId, r.insertId])
+  const prof = profileUpdates(req.body)
+  if (Object.keys(prof).length) await pool.query(`UPDATE customers SET ${Object.keys(prof).map(k => `${k}=?`).join(',')} WHERE id=?`, [...Object.values(prof), r.insertId])
+  const idKeys = [...PERSON_ID_FIELDS, ...COMPANY_ID_FIELDS].filter(k => prof[k] !== undefined)
+  if (idKeys.length) {                 // separate ID fields → the old single ID follows, and each becomes a tracked document
+    if (PERSON_ID_FIELDS.some(k => prof[k])) await syncLegacyId(req.params.cid, r.insertId)
+    await syncIdDocuments(req.params.cid, r.insertId, user_id, idKeys)
+  } else await syncIdDocument(req.params.cid, r.insertId, user_id)       // an ID expiry also becomes a tracked document (renewals, reminders)
+  if (parentId) await setEmployer(req.params.cid, r.insertId, parentId, { designation: prof.designation, byName: byName(req) })
   if (customer_type === 'company' && num(req.body.opening_balance)) {
     await pool.query('UPDATE customers SET opening_balance=?, opening_date=? WHERE id=?', [Math.round(num(req.body.opening_balance) * 100) / 100, cleanDate(req.body.opening_date), r.insertId])
     await syncOpeningJournal(req.params.cid, r.insertId)
@@ -694,26 +717,80 @@ app.post('/api/:cid/services/migrate-to-all', async (req, res) => {
 
 // ─── CUSTOMERS PATCH/DELETE ────────────────────────────────
 app.patch('/api/:cid/customers/:id', async (req, res) => {
-  const allowed = ['name','phone','email','nationality','id_type','id_number','id_expiry','emirate','customer_type','trn','notes','parent_id','opening_balance','opening_date']
+  const allowed = ['name','phone','email','nationality','id_type','id_number','id_expiry','emirate','customer_type','trn','notes','opening_balance','opening_date']
   const updates = {}
   allowed.forEach(k => { if (req.body[k] !== undefined) updates[k] = req.body[k] })
-  if (updates.parent_id !== undefined) {
-    const pid = await validParent(req.params.cid, updates.parent_id, req.params.id, updates.customer_type)
+  if (updates.customer_type !== undefined) updates.customer_type = custType(updates.customer_type)
+  Object.assign(updates, profileUpdates(req.body))
+  if (req.body.is_active !== undefined) updates.is_active = req.body.is_active ? 1 : 0
+  let newParent
+  if (req.body.parent_id !== undefined) {
+    const pid = await validParent(req.params.cid, req.body.parent_id, req.params.id, updates.customer_type)
     if (pid === false) return res.status(400).json({ error: 'The employer must be a saved company (and not the customer itself)' })
-    updates.parent_id = pid
+    newParent = pid
   }
+  const [[before]] = await pool.query(`SELECT name, customer_type, parent_id, is_active FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!before) return res.status(404).json({ error: 'Customer not found' })
   if (updates.opening_balance !== undefined) updates.opening_balance = Math.round(num(updates.opening_balance) * 100) / 100
   if (updates.opening_date !== undefined) updates.opening_date = cleanDate(updates.opening_date)
   if (updates.id_expiry !== undefined) updates.id_expiry = cleanDate(updates.id_expiry)
   if (updates.id_number !== undefined) updates.id_number = cleanNumber(updates.id_number)
-  if (!Object.keys(updates).length) return res.status(400).json({ error: 'Nothing to update' })
-  const fields = Object.keys(updates).map(k => `${k}=?`).join(',')
-  const [u] = await pool.query(`UPDATE customers SET ${fields} WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [...Object.values(updates), req.params.id, req.params.cid])
-  if (!u.affectedRows) { const [[seen]] = await pool.query(`SELECT id FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid]); if (!seen) return res.status(404).json({ error: 'Customer not found' }) }
-  if (['id_type', 'id_number', 'id_expiry'].some(k => updates[k] !== undefined)) await syncIdDocument(req.params.cid, req.params.id, req.body.user_id)
+  if (!Object.keys(updates).length && newParent === undefined) return res.status(400).json({ error: 'Nothing to update' })
+  if (Object.keys(updates).length) {
+    const fields = Object.keys(updates).map(k => `${k}=?`).join(',')
+    await pool.query(`UPDATE customers SET ${fields} WHERE id=? AND company_id=?`, [...Object.values(updates), req.params.id, req.params.cid])
+  }
+  if ((updates.customer_type || before.customer_type) === 'company' && before.parent_id) await setEmployer(req.params.cid, req.params.id, null, { reason: 'removed', byName: byName(req) })
+  else if (newParent !== undefined) {
+    await setEmployer(req.params.cid, req.params.id, newParent, { date: req.body.change_date, designation: updates.designation, byName: byName(req) })
+    if (newParent !== (before.parent_id || null)) await writeAudit(pool, req, newParent ? 'customer.transfer' : 'customer.unlink', `customer:${req.params.id}`,
+      { name: before.name, from: before.parent_id, to: newParent }, req.auth?.userId || req.body.user_id)
+  } else if (updates.designation !== undefined && before.parent_id) await setEmployer(req.params.cid, req.params.id, before.parent_id, { designation: updates.designation })
+  const edited = Object.keys(updates).filter(k => k !== 'is_active')
+  if (edited.length) await writeAudit(pool, req, 'customer.update', `customer:${req.params.id}`, { name: updates.name || before.name, fields: edited }, req.auth?.userId || req.body.user_id)
+  if (updates.is_active !== undefined && !!updates.is_active !== !!before.is_active)
+    await writeAudit(pool, req, updates.is_active ? 'customer.reactivate' : 'customer.deactivate', `customer:${req.params.id}`, { name: before.name }, req.auth?.userId || req.body.user_id)
+  const idKeys = [...PERSON_ID_FIELDS, ...COMPANY_ID_FIELDS].filter(k => updates[k] !== undefined)
+  if (idKeys.length) {
+    if (PERSON_ID_FIELDS.some(k => updates[k] !== undefined)) await syncLegacyId(req.params.cid, req.params.id)
+    await syncIdDocuments(req.params.cid, req.params.id, req.body.user_id, idKeys)
+  } else if (['id_type', 'id_number', 'id_expiry'].some(k => updates[k] !== undefined)) await syncIdDocument(req.params.cid, req.params.id, req.body.user_id)
   if (updates.opening_balance !== undefined || updates.opening_date !== undefined) await syncOpeningJournal(req.params.cid, req.params.id)
   const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=?`, [req.params.id])
   res.json(asCustomer(row))
+})
+
+// move a person to another company (or out of any company); old bills stay with the old company
+app.post('/api/:cid/customers/:id/transfer', async (req, res) => {
+  const [[c]] = await pool.query(`SELECT id, name, customer_type, parent_id FROM customers WHERE id=? AND company_id=?${cbsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
+  if (!c) return res.status(404).json({ error: 'Customer not found' })
+  if (c.customer_type === 'company') return res.status(400).json({ error: 'A company cannot be staff of another company' })
+  const to = await validParent(req.params.cid, req.body.to, c.id, 'individual')
+  if (to === false) return res.status(400).json({ error: 'Choose a saved company' })
+  if (to === (c.parent_id || null)) return res.status(400).json({ error: 'Already with that company' })
+  const designation = req.body.designation === undefined ? undefined : (String(req.body.designation || '').trim().slice(0, 100) || null)
+  await setEmployer(req.params.cid, c.id, to, { date: req.body.date, designation, reason: to ? 'transfer' : 'left', byName: byName(req) })
+  if (designation !== undefined) await pool.query('UPDATE customers SET designation=? WHERE id=?', [designation, c.id])
+  await writeAudit(pool, req, to ? 'customer.transfer' : 'customer.unlink', `customer:${c.id}`, { name: c.name, from: c.parent_id, to }, req.auth?.userId || req.body.user_id)
+  const [[row]] = await pool.query(`SELECT ${CUSTOMER_COLS} FROM customers WHERE id=?`, [c.id])
+  res.json(asCustomer(row))
+})
+
+app.get('/api/:cid/customers/:id/employment', async (req, res) => {
+  res.json(await employmentHistory(req.params.cid, req.params.id))
+})
+
+// services this person received (beneficiary), including lines on their company's bills
+app.get('/api/:cid/customers/:id/services', async (req, res) => {
+  const id = parseInt(req.params.id)
+  const [rows] = await pool.query(
+    `SELECT l.id, l.description, l.quantity, l.line_amount, l.vat_amount, i.id AS invoice_id, i.invoice_number, DATE_FORMAT(i.issue_date,'%Y-%m-%d') AS date,
+            i.payment_method, i.invoice_to_id, COALESCE(i.invoice_to_name, i.company_name, i.customer_name) AS paid_by, a.name AS account_name, i.account_id
+       FROM invoice_lines l JOIN invoices i ON i.id=l.invoice_id LEFT JOIN customers a ON a.id=i.account_id
+      WHERE i.company_id=?${bsql(req, 'i.branch_id')} AND i.status='posted'
+        AND (l.beneficiary_id=? OR (l.beneficiary_id IS NULL AND i.customer_id=?))
+      ORDER BY i.issue_date DESC, i.id DESC, l.id LIMIT 2000`, [req.params.cid, id, id])
+  res.json(rows.map(r => ({ ...r, quantity: parseFloat(r.quantity), line_amount: parseFloat(r.line_amount), vat_amount: parseFloat(r.vat_amount) })))
 })
 
 app.delete('/api/:cid/customers/:id', async (req, res) => {
@@ -817,11 +894,14 @@ app.get('/api/:cid/invoices', async (req, res) => {
   if (status === 'deleted' && !await hasPerm(req, 'sales_delete')) return res.status(403).json({ error: 'Not allowed' })
   if (status) { sql += ' AND i.status=?'; params.push(status) }
   else sql += " AND i.status<>'deleted'"                // deleted invoices only show in the Deleted list
-  if (customer_id) { sql += ' AND i.customer_id=?'; params.push(customer_id) }
-  if (parseInt(req.query.bill_company)) {   // a company's bills: billed to it, or to the company / one of its staff
+  if (customer_id) {   // a customer's bills: on the bill, paying it, or receiving one of its services
+    sql += ' AND (i.customer_id=? OR i.account_id=? OR i.invoice_to_id=? OR EXISTS (SELECT 1 FROM invoice_lines bl WHERE bl.invoice_id=i.id AND bl.beneficiary_id=?))'
+    params.push(customer_id, customer_id, customer_id, customer_id)
+  }
+  if (parseInt(req.query.bill_company)) {   // a company's bills: its account or paid by it (fixed when billed, so a transfer does not move them)
     const co = parseInt(req.query.bill_company)
-    sql += ' AND (i.bill_company_id=? OR i.customer_id=? OR i.customer_id IN (SELECT s.id FROM customers s WHERE s.parent_id=? AND s.company_id=i.company_id))'
-    params.push(co, co, co)
+    sql += ' AND (i.account_id=? OR i.invoice_to_id=? OR i.bill_company_id=? OR (i.account_id IS NULL AND i.customer_id=?))'
+    params.push(co, co, co, co)
   }
   if (from)   { sql += ' AND i.issue_date>=?'; params.push(from) }
   if (to)     { sql += ' AND i.issue_date<=?'; params.push(to) }
@@ -854,10 +934,32 @@ app.get('/api/:cid/invoices/:id', async (req, res) => {
   res.json({ ...inv, lines })
 })
 
+// names of this business's customers among ids (unknown ids are left out)
+async function customerNames(cid, ids) {
+  const want = [...new Set(ids.map(v => parseInt(v)).filter(Boolean))]
+  if (!want.length) return new Map()
+  const [rows] = await pool.query('SELECT id, name FROM customers WHERE company_id=? AND id IN (?)', [cid, want])
+  return new Map(rows.map(r => [r.id, r.name]))
+}
+// the three references of a sale: Customer (account), Invoice To (who pays), Beneficiary per line
+async function saleRefs(cid, body, lines) {
+  const names = await customerNames(cid, [body.account_id, body.invoice_to_id, body.bill_company_id, body.customer_id, ...(lines || []).map(l => l.beneficiary_id)])
+  const known = v => { const n = parseInt(v); return names.has(n) ? n : null }
+  const account = known(body.account_id) || known(body.bill_company_id) || known(body.customer_id)
+  const invTo = known(body.invoice_to_id) || account
+  const nm = (id, fallback) => (id && names.get(id)) || (fallback ? String(fallback).slice(0, 150) : null)
+  return {
+    account_id: account, invoice_to_id: invTo,
+    invoice_to_name: nm(invTo, body.invoice_to_name || body.company_name || body.customer_name),
+    line: l => { const b = known(l.beneficiary_id); return [b, b ? names.get(b) : (l.beneficiary_name ? String(l.beneficiary_name).slice(0, 150) : null)] },
+  }
+}
+
 app.post('/api/:cid/invoices', async (req, res) => {
   const { type, customer_id, customer_name, customer_trn,
           issue_date, supply_date, subtotal, discount_amt, vat_amount, total,
           payment_method, notes, lines, no_stamp, bill_company_id, company_name } = req.body
+  const refs = await saleRefs(req.params.cid, req.body, lines)
   // the sale belongs to the branch being worked in, and is made by the signed-in person
   let branchId
   try { branchId = await writeBranchId(req, req.params.cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
@@ -871,17 +973,19 @@ app.post('/api/:cid/invoices', async (req, res) => {
         const invoice_number = await nextDocNumber(conn, req.params.cid, branchId, 'invoice')
         const [r] = await conn.query(
           `INSERT INTO invoices (company_id,branch_id,invoice_number,type,customer_id,customer_name,customer_trn,
-            issue_date,supply_date,subtotal,discount_amt,vat_amount,total,payment_method,notes,status,created_by,created_by_name,no_stamp,bill_company_id,company_name)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?,?,?,?)`,
+            issue_date,supply_date,subtotal,discount_amt,vat_amount,total,payment_method,notes,status,created_by,created_by_name,no_stamp,bill_company_id,company_name,
+            account_id,invoice_to_id,invoice_to_name)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'posted',?,?,?,?,?,?,?,?)`,
           [req.params.cid, branchId, invoice_number, type||'tax_invoice', customer_id||null, customer_name||null,
            customer_trn||null, issue_date, supply_date||issue_date,
            subtotal, discount_amt||0, vat_amount, total, payment_method||'cash', notes == null ? null : String(notes).slice(0, 2000),
-           created_by||null, created_by_name||null, no_stamp ? 1 : 0, parseInt(bill_company_id) || null, company_name ? String(company_name).slice(0, 150) : null])
+           created_by||null, created_by_name||null, no_stamp ? 1 : 0, parseInt(bill_company_id) || null, company_name ? String(company_name).slice(0, 150) : null,
+           refs.account_id, refs.invoice_to_id, refs.invoice_to_name])
         if (lines?.length) {
           const lineVals = lines.map(l => [r.insertId, l.service_id||null, l.description, l.quantity||1,
-            l.unit_price, l.vat_category||'S', l.vat_rate ?? 0.05, l.line_amount, l.vat_amount||0])
+            l.unit_price, l.vat_category||'S', l.vat_rate ?? 0.05, l.line_amount, l.vat_amount||0, ...refs.line(l)])
           await conn.query(
-            'INSERT INTO invoice_lines (invoice_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount) VALUES ?',
+            'INSERT INTO invoice_lines (invoice_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount,beneficiary_id,beneficiary_name) VALUES ?',
             [lineVals])
         }
         await conn.commit()
@@ -919,6 +1023,7 @@ app.patch('/api/:cid/invoices/:id', async (req, res) => {
   const [[mine]] = await pool.query(`SELECT id, status FROM invoices WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
   if (!mine) return res.status(404).json({ error: 'Not found' })
   if (mine.status === 'deleted') return res.status(409).json({ error: 'This invoice is deleted. Restore it first.' })
+  const refs = await saleRefs(req.params.cid, {}, lines || [])
   const conn = await pool.getConnection()
   try {
     await conn.beginTransaction()
@@ -933,11 +1038,11 @@ app.patch('/api/:cid/invoices/:id', async (req, res) => {
           // keep government-fee lines ('O') out of VAT, and keep the link to the service
           const cat = ['S','Z','E','O'].includes(l.vat_category) ? l.vat_category : 'S'
           const rate = cat === 'S' ? 0.05 : 0
-          return [req.params.id, l.service_id||null, l.description, l.quantity||1, l.unit_price||0, cat, rate, net, net * rate]
+          return [req.params.id, l.service_id||null, l.description, l.quantity||1, l.unit_price||0, cat, rate, net, net * rate, ...refs.line(l)]
         })
         if (lineVals.length) {
           await conn.query(
-            'INSERT INTO invoice_lines (invoice_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount) VALUES ?',
+            'INSERT INTO invoice_lines (invoice_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount,beneficiary_id,beneficiary_name) VALUES ?',
             [lineVals])
         }
       }
@@ -1055,6 +1160,12 @@ app.get('/api/:cid/applications', async (req, res) => {
 
 app.post('/api/:cid/applications', async (req, res) => {
   const { customer_id, customer_name, service_type, priority, govt_fee, service_fee, notes, assigned_to, expected_date } = req.body
+  // Customer (who asked), Beneficiary (who it is for), Invoice To (who pays) — beneficiary and payer default to the customer
+  const names = await customerNames(req.params.cid, [customer_id, req.body.beneficiary_id, req.body.invoice_to_id])
+  const known = v => { const n = parseInt(v); return names.has(n) ? n : null }
+  const benId = known(req.body.beneficiary_id) || known(customer_id)
+  const payId = known(req.body.invoice_to_id) || known(customer_id)
+  const benName = benId ? names.get(benId) : (customer_name || null)
   let branchId
   try { branchId = await writeBranchId(req, req.params.cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
   const nextAppNumber = () => nextDocNumber(pool, req.params.cid, branchId, 'application')
@@ -1063,9 +1174,11 @@ app.post('/api/:cid/applications', async (req, res) => {
   for (let attempt = 0; ; attempt++) {
     try {
       ;[r] = await pool.query(
-        `INSERT INTO applications (company_id,branch_id,app_number,customer_id,customer_name,service_type,priority,govt_fee,service_fee,notes,assigned_to,expected_date)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [req.params.cid, branchId, ref, customer_id||null, customer_name||null, service_type, priority||'normal', govt_fee||0, service_fee||0, notes||null, assigned_to||null, expected_date||null])
+        `INSERT INTO applications (company_id,branch_id,app_number,customer_id,customer_name,service_type,priority,govt_fee,service_fee,notes,assigned_to,expected_date,
+           beneficiary_id,beneficiary_name,invoice_to_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [req.params.cid, branchId, ref, customer_id||null, customer_name||null, service_type, priority||'normal', govt_fee||0, service_fee||0, notes||null, assigned_to||null, expected_date||null,
+         benId, benName, payId])
       break
     } catch (e) {
       if (e.code === 'ER_DUP_ENTRY' && attempt < 5) { ref = await nextAppNumber(); continue }
@@ -1332,6 +1445,7 @@ app.post('/api/:cid/quotations', async (req, res) => {
   const cid = req.params.cid
   const { lead_id, lead_name, lead_phone, lead_email, lead_company,
           issue_date, valid_until, notes, lines = [], discount_amt = 0, created_by, terms_text, status } = req.body
+  const refs = await saleRefs(cid, { account_id: req.body.customer_id, invoice_to_id: req.body.invoice_to_id }, lines)
 
   let branchId
   try { branchId = await writeBranchId(req, cid, { strict: true }) } catch (e) { return sendBranchError(res, e) }
@@ -1345,11 +1459,11 @@ app.post('/api/:cid/quotations', async (req, res) => {
     try {
       ;[r] = await pool.query(
         `INSERT INTO quotations (company_id,branch_id,quote_number,lead_id,lead_name,lead_phone,lead_email,lead_company,
-          issue_date,valid_until,subtotal,discount_amt,vat_amount,total,notes,terms_text,status,created_by)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          issue_date,valid_until,subtotal,discount_amt,vat_amount,total,notes,terms_text,status,created_by,customer_id,invoice_to_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [cid, branchId, quote_number, lead_id||null, lead_name||null, lead_phone||null, lead_email||null, lead_company||null,
          issue_date, valid_until||null, subtotal, disc, vat_amount, total, notes||null, terms_text||null,
-         ['draft','sent'].includes(status) ? status : 'draft', created_by||null])
+         ['draft','sent'].includes(status) ? status : 'draft', created_by||null, refs.account_id, refs.invoice_to_id])
       break
     } catch (e) {
       if (e.code === 'ER_DUP_ENTRY' && attempt < 5) { quote_number = await nextQuoteNumber(); continue }
@@ -1362,10 +1476,10 @@ app.post('/api/:cid/quotations', async (req, res) => {
     const la = parseFloat(l.quantity) * parseFloat(l.unit_price)
     const va = l.vat_category === 'S' ? la * 0.05 : 0
     await pool.query(
-      `INSERT INTO quotation_lines (quotation_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO quotation_lines (quotation_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount,beneficiary_id,beneficiary_name)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
       [qid, l.service_id||null, l.description, l.quantity, l.unit_price, l.vat_category||'S',
-       l.vat_category==='S'?0.05:0, la, va])
+       l.vat_category==='S'?0.05:0, la, va, ...refs.line(l)])
   }
   res.status(201).json({ id: qid, quote_number })
 })
@@ -1384,6 +1498,8 @@ app.patch('/api/:cid/quotations/:id', async (req, res) => {
   if (valid_until  !== undefined) { fields.push('valid_until=?');  vals.push(valid_until || null) }
   if (notes        !== undefined) { fields.push('notes=?');        vals.push(notes) }
   if (terms_text   !== undefined) { fields.push('terms_text=?');   vals.push(terms_text || null) }
+  const refs = await saleRefs(req.params.cid, { account_id: req.body.customer_id, invoice_to_id: req.body.invoice_to_id }, lines || [])
+  if (req.body.customer_id !== undefined) { fields.push('customer_id=?', 'invoice_to_id=?'); vals.push(refs.account_id, refs.invoice_to_id) }
   const [[mine]] = await pool.query(`SELECT id FROM quotations WHERE id=? AND company_id=?${bsql(req, 'branch_id')}`, [req.params.id, req.params.cid])
   if (!mine) return res.status(404).json({ error: 'Not found' })
 
@@ -1394,10 +1510,10 @@ app.patch('/api/:cid/quotations/:id', async (req, res) => {
       const la = parseFloat(l.quantity) * parseFloat(l.unit_price)
       const va = l.vat_category === 'S' ? la * 0.05 : 0
       await pool.query(
-        `INSERT INTO quotation_lines (quotation_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount)
-         VALUES (?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO quotation_lines (quotation_id,service_id,description,quantity,unit_price,vat_category,vat_rate,line_amount,vat_amount,beneficiary_id,beneficiary_name)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
         [req.params.id, l.service_id||null, l.description, l.quantity, l.unit_price,
-         l.vat_category||'S', l.vat_category==='S'?0.05:0, la, va])
+         l.vat_category||'S', l.vat_category==='S'?0.05:0, la, va, ...refs.line(l)])
     }
     fields.push('subtotal=?','vat_amount=?','total=?','discount_amt=?')
     vals.push(t.subtotal, t.vat_amount, t.total, t.discount)

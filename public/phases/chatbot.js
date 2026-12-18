@@ -245,7 +245,7 @@
     const all = CUSTOMERS, byType = t => all.filter(c => c.customer_type === t).length
     const p = e.period
     const fresh = p ? all.filter(c => inRange(c.created_at ? localISO(new Date(c.created_at)) : '', p)).length : null
-    return { html: big(all.length, 'customers in total') + kv([['Individuals', byType('individual')], ['Companies', byType('company')], ['Freelancers', byType('freelancer')], p ? [`New ${p.label}`, fresh] : null]), actions: [goPage('customers')] }
+    return { html: big(all.length, 'customers in total') + kv([['Individuals', all.filter(c => c.customer_type !== 'company').length], ['Companies', byType('company')], ['Company employees', all.filter(c => c.parent_id).length], p ? [`New ${p.label}`, fresh] : null]), actions: [goPage('customers')] }
   }
 
   H.renewals_due = async e => {
